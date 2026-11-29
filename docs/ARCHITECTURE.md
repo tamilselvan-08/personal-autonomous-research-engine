@@ -1,7 +1,8 @@
 # PARE — Architecture
 
-What is built today (Phases 1–2) and how the pieces fit. Requirements live in
-[PRD.md](PRD.md); the AI provider layer is detailed in [AI_PROVIDERS.md](AI_PROVIDERS.md).
+What is built today (Phases 1–3) and how the pieces fit. Requirements live in
+[PRD.md](PRD.md); the AI provider layer is detailed in [AI_PROVIDERS.md](AI_PROVIDERS.md)
+and the research planner in [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md).
 Where this document and the code disagree, the code is right — please fix this file.
 
 ---
@@ -27,16 +28,16 @@ Docker*), including against a hosted PostgreSQL such as Supabase.
 
 | Package | Role | Rule |
 |---|---|---|
-| `api/v1/routes/` | HTTP endpoints: `auth`, `projects`, `tasks`, `system`, `ai_providers` | Thin: validate with schemas, call a service, return a schema |
+| `api/v1/routes/` | HTTP endpoints: `auth`, `projects`, `tasks`, `plans`, `system`, `ai_providers` | Thin: validate with schemas, call a service, return a schema |
 | `schemas/` | Pydantic request/response models | Responses never carry secrets (keys are `SecretStr` in, `key_masked` out) |
 | `services/` | Business logic, one module per area | Every function takes `owner_id`; ownership is checked here |
-| `repositories/` | Non-trivial query construction (task lists) | Always owner-scoped |
-| `domain/` | Pure rules (research-task state machine) | No I/O |
+| `repositories/` | Non-trivial query construction (tasks, plans) | Always owner-scoped |
+| `domain/` | Pure rules: research-task state machine, research-plan validation/limits/estimates/hashing | No I/O |
 | `models/` | SQLAlchemy models | UUID keys, timezone-aware timestamps, `VARCHAR`+`CHECK` enums |
 | `ai/` | Provider calls and routing | See §4 |
 | `core/` | Config, DB sessions, security (JWT, bcrypt), crypto, errors, logging, middleware, rate limits | No feature logic |
 | `cli.py` | Maintenance: master-key generation, rotation, checks | |
-| `alembic/versions/` | Schema migrations `0001`–`0003` | Up/down tested; model/migration drift tested |
+| `alembic/versions/` | Schema migrations `0001`–`0004` | Up/down tested; model/migration drift tested |
 
 **Request path:** `RequestContextMiddleware` (request id, timing log) → CORS → trusted
 hosts → CSRF origin check → security headers → route. Errors are converted to one JSON
@@ -53,7 +54,8 @@ must send `X-PARE-CSRF: 1` on state-changing requests. Scripts may use
 
 | Area | Tables |
 |---|---|
-| Accounts & work | `users`, `projects`, `research_tasks`, `audit_events` |
+| Accounts & work | `users`, `projects`, `research_tasks` (with planning `hints`), `audit_events` |
+| Research plans | `research_plans` — immutable versions (a trigger blocks content changes) |
 | AI providers | `secrets`, `ai_providers`, `ai_models`, `model_routes`, `ai_routing_policies`, `usage_records` |
 
 Every user-owned row has `owner_id` with an index; deleting a user cascades. Usage history
@@ -83,6 +85,21 @@ keeps provider/model name snapshots so it survives deletion of the provider. Det
 - **Credentials:** AES-256-GCM envelope encryption; the master key lives only in the
   environment; keys are decrypted just before a call and never returned by the API.
 
+## 4a. Research planner
+
+```
+ task page ─► POST /tasks/{id}/plans/generate
+                └─► planner_service: lock task, draft → planning
+                       └─► AIService.complete_structured(role=planner, schema=PlanDraft,
+                                                        validate=plan rules, 2 repairs)
+                              └─► ModelRouter (planner chain, else default chain)
+                       └─► domain.research_plan: requested fields, limits, estimates, hash
+                       └─► insert research_plans version N+1; task → awaiting_approval
+```
+
+Planning never starts research: there are no search, fetch, browser or execution
+components yet, and no approval endpoint. Details: [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md).
+
 ## 5. Frontend (`apps/web`)
 
 Next.js App Router. `app/(app)/…` holds signed-in pages, `app/(auth)/…` login and
@@ -109,3 +126,7 @@ CI (`.github/workflows`) runs the backend suite, frontend checks and a Docker Co
 | PRD §14.3: master key in a separate secrets volume | `SECRETS_MASTER_KEY` environment variable (from `.env`) | Simpler on Windows; documented in the PRD change log |
 | PRD: health "> 50 % of last 20 calls" rule | Circuit breaker on 5 consecutive transient failures | Recorded in the PRD change log |
 | Development Prompt 02: `PUT /providers/{id}`, flat `/models`, `/model-routing` | Implemented **alongside** the earlier `PATCH`, nested `/providers/{id}/models` and `/model-routes/{role}` | Existing UI and clients keep working |
+| Development Prompt 03: `/research-tasks/{id}/plans/...` | `/tasks/{id}/plans/...` (plus `/research-plans/{id}` as specified) | The task API already lives under `/tasks` |
+| Prompt 03: "no planner model configured → error" | A role without its own chain uses the **default** chain (Phase 2 rule); the plan records `routing_role` and the UI shows "(default chain)". Error only when neither exists | Keeps the documented Phase 2 behaviour visible rather than silent |
+| PRD §6.4 FR-PLN-004/005 (structured plan editor, diff) | Not implemented; plans are read-only | Out of Prompt 03 scope |
+| PRD §14.2 `research_plans.is_locked` | Versions are always immutable (trigger) | Stricter; approval locking arrives with Phase 4 |
