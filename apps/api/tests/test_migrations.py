@@ -122,3 +122,52 @@ def test_0003_downgrade_keeps_researcher_usage_history(scratch_url: str) -> None
         command.upgrade(cfg, "head")
     finally:
         engine.dispose()
+
+
+def test_0004_research_plans_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as conn:
+            uid = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash) "
+                    "VALUES (gen_random_uuid(), 'p@example.com', 'P', 'x') RETURNING id"
+                )
+            ).scalar()
+            tid = conn.execute(
+                text(
+                    "INSERT INTO research_tasks (id, owner_id, title, objective, hints) "
+                    "VALUES (gen_random_uuid(), :u, 'T', 'Objective text', "
+                    "'{\"target_count\": 5}'::jsonb) RETURNING id"
+                ),
+                {"u": uid},
+            ).scalar()
+            conn.execute(
+                text(
+                    "INSERT INTO research_plans (id, task_id, owner_id, version, schema_version, "
+                    "status, source, content, content_hash, input_snapshot, validation, "
+                    "planner_provider, planner_model, routing_role, prompt_version, generation) "
+                    "VALUES (gen_random_uuid(), :t, :u, 1, 1, 'generated', 'generated', "
+                    "'{\"title\": \"x\"}', repeat('a', 64), '{}', '{}', 'P', 'm', 'planner', "
+                    "'planner-v1', '{}')"
+                ),
+                {"t": tid, "u": uid},
+            )
+        with pytest.raises(Exception, match="immutable"), engine.begin() as conn:
+            conn.execute(text("UPDATE research_plans SET version = 2"))
+
+        command.downgrade(cfg, "0003")
+        with engine.connect() as conn:
+            assert "research_plans" not in inspect(conn).get_table_names()
+            cols = {c["name"] for c in inspect(conn).get_columns("research_tasks")}
+            assert "hints" not in cols
+            fn = conn.execute(
+                text("SELECT count(*) FROM pg_proc WHERE proname = 'research_plans_immutable'")
+            ).scalar()
+            assert fn == 0
+            assert conn.execute(text("SELECT count(*) FROM research_tasks")).scalar() == 1
+        command.upgrade(cfg, "head")
+    finally:
+        engine.dispose()

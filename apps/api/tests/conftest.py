@@ -80,6 +80,7 @@ TABLES = [
     "ai_providers",
     "secrets",
     "audit_events",
+    "research_plans",
     "research_tasks",
     "projects",
     "users",

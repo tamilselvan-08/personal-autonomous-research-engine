@@ -53,9 +53,15 @@ def test_settings_contents(auth_client) -> None:
     assert body["app_name"] == "PARE"
     assert body["database"]["status"] == "ok"
     assert body["database"]["version"].startswith("PostgreSQL")
-    assert body["database"]["migration_revision"] == "0003"
+    from alembic.script import ScriptDirectory
+
+    from tests.conftest import TEST_DATABASE_URL, alembic_config
+
+    head = ScriptDirectory.from_config(alembic_config(TEST_DATABASE_URL)).get_current_head()
+    assert body["database"]["migration_revision"] == head
     features = body["features"]
     assert features.pop("ai_providers") is True
+    assert features.pop("research_planning") is True
     assert all(v is False for v in features.values())
     serialized = str(body).lower()
     assert "secret" not in serialized and "password" not in serialized
