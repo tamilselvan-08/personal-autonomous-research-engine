@@ -24,7 +24,7 @@ Errors are subclasses of ``app.ai.router.AIRoutingError``:
 
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -86,9 +86,13 @@ class AIService:
         temperature: float | None = None,
         timeout_seconds: float | None = None,
         max_repairs: int = 1,
+        validate: Callable[[T], T] | None = None,
     ) -> StructuredResult[T]:
         """Ask for JSON matching ``schema``. Invalid replies get ``max_repairs`` repair
-        attempts on the same model (with the validation errors), then fall back."""
+        attempts on the same model (with the validation errors), then fall back.
+
+        ``validate`` runs after schema validation; a ``ValueError`` from it is treated like
+        a schema error (sent back to the model for repair, within the same bound)."""
         instruction = (
             "Respond with a single JSON object only, no prose and no code fences. "
             "It must validate against this JSON Schema:\n"
@@ -111,10 +115,17 @@ class AIService:
             request,
             role=role,
             purpose=UsagePurpose.COMPLETION,
-            parse=lambda text: schema.model_validate(parse_json_reply(text)),
+            parse=lambda text: _parse_structured(text, schema, validate),
             max_repairs=max_repairs,
         )
         return StructuredResult(data=routed.data, routed=routed)
+
+
+def _parse_structured[T: BaseModel](
+    text: str, schema: type[T], validate: Callable[[T], T] | None
+) -> T:
+    data = schema.model_validate(parse_json_reply(text))
+    return validate(data) if validate is not None else data
 
 
 def _messages(

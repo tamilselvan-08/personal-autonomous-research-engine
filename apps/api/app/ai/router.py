@@ -73,6 +73,9 @@ class RoutedResult:
     est_cost_usd: Decimal | None
     latency_ms: int
     attempts: list[AttemptInfo] = field(default_factory=list)
+    # The role whose chain answered: the requested role, or 'default' when that role has no
+    # chain of its own.
+    routing_role: str = ""
 
     @property
     def used_fallback(self) -> bool:
@@ -351,6 +354,7 @@ class ModelRouter:
                         est_cost_usd=cost,
                         latency_ms=_ms(started, self._clock()),
                         attempts=attempts,
+                        routing_role=used_role.value,
                     )
 
                 latency = _ms(t0, self._clock())
