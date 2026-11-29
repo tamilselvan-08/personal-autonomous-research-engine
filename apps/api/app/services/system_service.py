@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # "Coming soon" instead of controls that do nothing.
 FEATURES = FeatureFlags(
     ai_providers=True,
-    research_planning=False,
+    research_planning=True,
     research_execution=False,
     browser_manager=False,
     scheduling=False,
