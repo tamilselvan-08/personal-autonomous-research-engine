@@ -67,6 +67,28 @@ class Settings(BaseSettings):
     ai_connection_test_timeout_seconds: float = Field(default=20.0, ge=1, le=120)
     ai_connection_test_rate_limit_per_minute: int = Field(default=6, ge=1)
 
+    # --- Research planner (Phase 3) -----------------------------------------------------
+    planner_timeout_seconds: float = Field(default=180.0, ge=10, le=900)
+    planner_max_output_tokens: int = Field(default=8000, ge=1000, le=32000)
+    # Repair attempts per model when the reply fails validation (PRD FR-PLN-001: 2).
+    planner_max_repairs: int = Field(default=2, ge=0, le=3)
+    # A task stuck in 'planning' longer than this (e.g. after a crash) may be re-planned.
+    planner_stale_after_minutes: int = Field(default=15, ge=1, le=240)
+    # Defaults used when neither the user nor the planner sets a limit, and ceilings the
+    # planner can never exceed. User hard limits are never raised.
+    plan_default_max_target_entities: int = Field(default=50, ge=1)
+    plan_default_max_pages_per_entity: int = Field(default=10, ge=1)
+    plan_default_max_depth: int = Field(default=2, ge=0)
+    plan_default_max_execution_minutes: int = Field(default=120, ge=1)
+    plan_default_max_ai_cost_usd: float = Field(default=5.0, ge=0)
+    plan_ceiling_max_target_entities: int = Field(default=1000, ge=1)
+    plan_ceiling_max_subtasks: int = Field(default=20, ge=1)
+    plan_ceiling_max_search_queries: int = Field(default=60, ge=1)
+    plan_ceiling_max_pages_per_entity: int = Field(default=50, ge=1)
+    plan_ceiling_max_depth: int = Field(default=4, ge=0)
+    plan_ceiling_max_execution_minutes: int = Field(default=1440, ge=1)
+    plan_ceiling_max_ai_cost_usd: float = Field(default=100.0, ge=0)
+
     public_api_base_url: str = "http://localhost:8000"
     default_timezone: str = "UTC"
 
