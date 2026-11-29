@@ -1,5 +1,6 @@
 import uuid
 
+import pytest
 from sqlalchemy import update
 
 from app.models import ResearchTask, TaskStatus
@@ -131,14 +132,47 @@ def test_edit_rejects_null_title(auth_client) -> None:
     assert r.status_code == 422
 
 
-def test_cannot_edit_non_draft(auth_client, db_session) -> None:
+@pytest.mark.parametrize("status", [TaskStatus.APPROVED, TaskStatus.PLANNING, TaskStatus.RUNNING])
+def test_cannot_edit_locked_tasks(auth_client, db_session, status) -> None:  # type: ignore[no-untyped-def]
     task = _create(auth_client)
-    _set_status(db_session, task["id"], TaskStatus.AWAITING_APPROVAL)
+    _set_status(db_session, task["id"], status)
     r = auth_client.patch(f"/api/v1/tasks/{task['id']}", json={"title": "Nope"})
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "TASK_NOT_EDITABLE"
     got = auth_client.get(f"/api/v1/tasks/{task['id']}").json()
-    assert got["is_editable"] is False
+    assert got["is_editable"] is False and got["title"] != "Nope"
+
+
+def test_editing_a_task_awaiting_approval_returns_it_to_draft(auth_client, db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _create(auth_client)
+    _set_status(db_session, task["id"], TaskStatus.AWAITING_APPROVAL)
+    r = auth_client.patch(f"/api/v1/tasks/{task['id']}", json={"title": "Sharper title"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "draft" and r.json()["title"] == "Sharper title"
+
+
+def test_task_hints_round_trip(auth_client) -> None:
+    r = auth_client.post(
+        "/api/v1/tasks",
+        json={
+            "title": "With hints",
+            "objective": "Find AI startups in Bengaluru with public funding data.",
+            "hints": {
+                "target_count": 25,
+                "required_fields": ["Company name", "Total funding (USD)", "company_name"],
+                "max_ai_cost_usd": 2.5,
+            },
+        },
+    )
+    assert r.status_code == 201, r.text
+    hints = r.json()["hints"]
+    assert hints["target_count"] == 25
+    assert hints["required_fields"] == ["company_name", "total_funding_usd"]
+    tid = r.json()["id"]
+    r = auth_client.patch(f"/api/v1/tasks/{tid}", json={"hints": {}})
+    assert r.json()["hints"]["required_fields"] == [] and r.json()["hints"]["target_count"] is None
+    bad = auth_client.patch(f"/api/v1/tasks/{tid}", json={"hints": {"surprise": 1}})
+    assert bad.status_code == 422
 
 
 def test_delete_rules(auth_client, db_session) -> None:

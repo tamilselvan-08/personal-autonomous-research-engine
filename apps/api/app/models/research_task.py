@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, String, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -22,6 +23,7 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_research_tasks_owner_status", "owner_id", "status"),
         Index("ix_research_tasks_owner_updated", "owner_id", "updated_at"),
+        CheckConstraint("jsonb_typeof(hints) = 'object'", name="hints"),
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
@@ -38,6 +40,11 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[TaskStatus] = mapped_column(
         task_status_enum, nullable=False, server_default=TaskStatus.DRAFT.value
+    )
+    # Planning hints (PRD §8.2): target count, required fields, constraints, hard limits.
+    # Validated by app.schemas.task.TaskHints; {} when none were given.
+    hints: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

@@ -40,7 +40,10 @@ class TestTaskStateMachine:
         ("status", "editable", "deletable"),
         [
             (TaskStatus.DRAFT, True, True),
-            (TaskStatus.AWAITING_APPROVAL, False, True),
+            # Phase 3: editing a task awaiting approval sends it back to draft (PRD 8.1).
+            (TaskStatus.AWAITING_APPROVAL, True, True),
+            (TaskStatus.APPROVED, False, True),
+            (TaskStatus.PLANNING, False, False),
             (TaskStatus.RUNNING, False, False),
             (TaskStatus.PAUSED, False, False),
             (TaskStatus.QUEUED, False, False),

@@ -1,9 +1,10 @@
+import re
 import uuid
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import TaskStatus
 from app.schemas.common import ORMModel, strip_or_none
@@ -29,11 +30,60 @@ def _clean_objective(value: str) -> str:
     return value
 
 
+_FIELD_NAME = re.compile(r"[^a-z0-9]+")
+
+
+def normalize_field_name(value: str) -> str:
+    """'Total funding (USD)' -> 'total_funding_usd' (the plan's field-name format)."""
+    name = _FIELD_NAME.sub("_", value.strip().lower()).strip("_")
+    if name and not name[0].isalpha():
+        name = f"f_{name}"
+    return name[:60]
+
+
+class TaskHints(BaseModel):
+    """Optional guidance for the planner (PRD §8.2). Limits here are hard limits: the
+    planner may stay below them but can never raise them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_count: int | None = Field(default=None, ge=1, le=100_000)
+    required_fields: list[str] = Field(default_factory=list, max_length=30)
+    verification_requirements: str | None = Field(default=None, max_length=2000)
+    scope_constraints: str | None = Field(default=None, max_length=2000)
+    max_target_entities: int | None = Field(default=None, ge=1, le=100_000)
+    max_execution_minutes: int | None = Field(default=None, ge=1, le=10_080)
+    max_ai_cost_usd: float | None = Field(default=None, ge=0, le=10_000)
+
+    @field_validator("required_fields")
+    @classmethod
+    def _fields(cls, value: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in value:
+            if len(raw) > 100:
+                raise ValueError("Each field name can be at most 100 characters.")
+            name = normalize_field_name(raw)
+            if not name:
+                raise ValueError(f"'{raw}' is not a usable field name.")
+            if name not in out:
+                out.append(name)
+        return out
+
+    @field_validator("verification_requirements", "scope_constraints")
+    @classmethod
+    def _text(cls, value: str | None) -> str | None:
+        return strip_or_none(value)
+
+    def is_empty(self) -> bool:
+        return self == TaskHints()
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     objective: str = Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     project_id: uuid.UUID | None = None
+    hints: TaskHints = Field(default_factory=TaskHints)
 
     @field_validator("title")
     @classmethod
@@ -58,6 +108,8 @@ class TaskUpdate(BaseModel):
     objective: str | None = Field(default=None, min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)
     description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
     project_id: uuid.UUID | None = None
+    # Replaces all hints. Send {} to clear them.
+    hints: TaskHints | None = None
 
     @field_validator("title")
     @classmethod
@@ -83,6 +135,7 @@ class TaskOut(ORMModel):
     status: TaskStatus
     project_id: uuid.UUID | None
     project: ProjectSummary | None
+    hints: TaskHints
     status_changed_at: datetime
     created_at: datetime
     updated_at: datetime

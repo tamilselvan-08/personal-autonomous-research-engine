@@ -69,3 +69,15 @@ class UsagePurpose(enum.StrEnum):
 
 class SecretKind(enum.StrEnum):
     LLM_API_KEY = "llm_api_key"
+
+
+class PlanStatus(enum.StrEnum):
+    """Review state of a plan version. Phase 3 only creates unapproved plans; approval
+    states arrive with the Phase 4 approval workflow."""
+
+    GENERATED = "generated"
+
+
+class PlanSource(enum.StrEnum):
+    GENERATED = "generated"  # first plan, or a fresh generation
+    REGENERATED = "regenerated"  # generated from an earlier version (optionally with feedback)

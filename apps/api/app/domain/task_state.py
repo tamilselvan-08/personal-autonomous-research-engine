@@ -22,7 +22,10 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.CANCELLED: frozenset(),
 }
 
-EDITABLE_STATUSES = frozenset({S.DRAFT})
+# Editing a task awaiting approval moves it back to draft (PRD §8.1); plans are kept.
+EDITABLE_STATUSES = frozenset({S.DRAFT, S.AWAITING_APPROVAL})
+# States a plan can be generated from (generation moves the task to PLANNING).
+PLANNABLE_STATUSES = frozenset({S.DRAFT, S.AWAITING_APPROVAL})
 # Tasks with live work must be cancelled before deletion.
 NON_DELETABLE_STATUSES = frozenset({S.QUEUED, S.RUNNING, S.PAUSED, S.PLANNING})
 ACTIVE_STATUSES = frozenset({S.QUEUED, S.RUNNING, S.PAUSED, S.PLANNING})

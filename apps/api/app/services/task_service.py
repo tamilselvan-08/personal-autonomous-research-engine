@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -8,7 +9,15 @@ from app.domain import task_state
 from app.models import Project, ResearchTask, TaskStatus
 from app.repositories import task_repository
 from app.schemas.common import Page, PaginationParams, make_page
-from app.schemas.task import TaskCreate, TaskOut, TaskSort, TaskStats, TaskStatusOut, TaskUpdate
+from app.schemas.task import (
+    TaskCreate,
+    TaskHints,
+    TaskOut,
+    TaskSort,
+    TaskStats,
+    TaskStatusOut,
+    TaskUpdate,
+)
 from app.services import audit_service
 
 _NON_NULLABLE_UPDATE_FIELDS = {"title", "objective"}
@@ -24,12 +33,39 @@ def to_out(task: ResearchTask) -> TaskOut:
             "status": task.status,
             "project_id": task.project_id,
             "project": task.project,
+            "hints": TaskHints.model_validate(task.hints or {}),
             "status_changed_at": task.status_changed_at,
             "created_at": task.created_at,
             "updated_at": task.updated_at,
             "is_editable": task_state.is_editable(task.status),
             "is_deletable": task_state.is_deletable(task.status),
         }
+    )
+
+
+def transition(
+    db: Session,
+    task: ResearchTask,
+    target: TaskStatus,
+    *,
+    actor_id: uuid.UUID | None,
+    reason: str,
+) -> None:
+    """Move a task to ``target`` through the state machine and audit it (PRD §8.1).
+
+    Adds to the current transaction; the caller commits.
+    """
+    previous = task.status
+    task_state.assert_transition(previous, target)
+    task.status = target
+    task.status_changed_at = datetime.now(UTC)
+    audit_service.record(
+        db,
+        actor_id=actor_id,
+        action="task.status_changed",
+        entity_type="research_task",
+        entity_id=task.id,
+        data={"from": previous.value, "to": target.value, "reason": reason},
     )
 
 
@@ -94,6 +130,7 @@ def create_task(db: Session, owner_id: uuid.UUID, data: TaskCreate) -> TaskOut:
         title=data.title,
         objective=data.objective,
         description=data.description,
+        hints=data.hints.model_dump(),
         status=TaskStatus.DRAFT,
     )
     db.add(task)
@@ -115,11 +152,13 @@ def update_task(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, data: Task
     task = _get_owned(db, owner_id, task_id)
     if not task_state.is_editable(task.status):
         raise ConflictError(
-            "Only draft research tasks can be edited.",
+            "Only draft tasks, or tasks whose plan is awaiting approval, can be edited.",
             code="TASK_NOT_EDITABLE",
             details={"status": task.status.value},
         )
     changes = data.model_dump(exclude_unset=True)
+    if "hints" in changes:
+        changes["hints"] = (data.hints or TaskHints()).model_dump()
     for field in _NON_NULLABLE_UPDATE_FIELDS:
         if field in changes and changes[field] is None:
             raise FieldValidationError(field, f"{field.capitalize()} cannot be empty.")
@@ -128,6 +167,10 @@ def update_task(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, data: Task
     changed = [f for f, v in changes.items() if getattr(task, f) != v]
     for field in changed:
         setattr(task, field, changes[field])
+    if changed and task.status is TaskStatus.AWAITING_APPROVAL:
+        # The plan no longer matches what the user asked for: back to draft (PRD §8.1).
+        # Earlier plan versions are kept.
+        transition(db, task, TaskStatus.DRAFT, actor_id=owner_id, reason="task edited")
     if changed:
         audit_service.record(
             db,
