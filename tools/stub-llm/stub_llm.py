@@ -11,6 +11,8 @@ Point an "OpenAI-compatible endpoint" provider at one of these base URLs:
     http://127.0.0.1:9911/badkey/v1    401 invalid key (no fallback; provider marked)
     http://127.0.0.1:9911/nomodel/v1   404 model not found
     http://127.0.0.1:9911/noquota/v1   429 insufficient_quota
+    http://127.0.0.1:9911/planner/v1   replies with a valid sample research plan (sample_plan.json)
+    http://127.0.0.1:9911/badplan/v1   replies with JSON that is not a valid plan (repairs fail)
 
 From the Docker stack use host.docker.internal instead of 127.0.0.1 and start the stub with
 ``--host 0.0.0.0``. Test-only: never enable it in production configuration.
@@ -20,6 +22,9 @@ import argparse
 import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+SAMPLE_PLAN = (Path(__file__).parent / "sample_plan.json").read_text(encoding="utf-8")
 
 ERRORS = {
     "down": (503, {"error": {"message": "Service temporarily unavailable"}}, {}),
@@ -40,7 +45,12 @@ ERRORS = {
     ),
     "noquota": (
         429,
-        {"error": {"message": "You exceeded your current quota", "code": "insufficient_quota"}},
+        {
+            "error": {
+                "message": "You exceeded your current quota",
+                "code": "insufficient_quota",
+            }
+        },
         {},
     ),
 }
@@ -60,13 +70,13 @@ class Handler(BaseHTTPRequestHandler):
     def _mode(self) -> str:
         return self.path.strip("/").split("/", 1)[0]
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         if self.path.endswith("/models"):
             self._send(200, {"data": [{"id": "stub-small"}, {"id": "stub-large"}]})
         else:
             self._send(404, {"error": {"message": "not found"}})
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         mode = self._mode()
@@ -78,13 +88,19 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.endswith("/chat/completions"):
             return self._send(404, {"error": {"message": "not found"}})
         wants_json = (body.get("response_format") or {}).get("type") == "json_object"
+        if mode == "planner":
+            content = SAMPLE_PLAN
+        elif mode == "badplan":
+            content = '{"title": "Not a complete plan"}'
+        else:
+            content = "{}" if wants_json else "OK"
         self._send(
             200,
             {
                 "model": body.get("model", "stub"),
                 "choices": [
                     {
-                        "message": {"role": "assistant", "content": "{}" if wants_json else "OK"},
+                        "message": {"role": "assistant", "content": content},
                         "finish_reason": "stop",
                     }
                 ],
