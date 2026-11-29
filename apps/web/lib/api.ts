@@ -23,6 +23,8 @@ import type {
   Project,
   ProjectInput,
   Readiness,
+  ResearchPlan,
+  ResearchPlanSummary,
   ResearchTask,
   TaskInput,
   TaskSort,
@@ -136,6 +138,21 @@ export const api = {
     usageRecords: (pageSize = 20) =>
       apiRequest<Page<UsageRecord>>("/usage/records", { query: { page_size: pageSize } }),
   },
+  plans: {
+    list: (taskId: string) => apiRequest<ResearchPlanSummary[]>(`/tasks/${taskId}/plans`),
+    latest: (taskId: string) => apiRequest<ResearchPlan>(`/tasks/${taskId}/plans/latest`),
+    get: (planId: string) => apiRequest<ResearchPlan>(`/research-plans/${planId}`),
+    generate: (taskId: string, feedback?: string) =>
+      apiRequest<ResearchPlan>(`/tasks/${taskId}/plans/generate`, {
+        method: "POST",
+        body: { feedback: feedback || null },
+      }),
+    regenerate: (planId: string, feedback?: string) =>
+      apiRequest<ResearchPlan>(`/research-plans/${planId}/regenerate`, {
+        method: "POST",
+        body: { feedback: feedback || null },
+      }),
+  },
   system: {
     ready: () => apiRequest<Readiness>("/health/ready"),
     settings: () => apiRequest<AppSettings>("/settings"),
@@ -160,6 +177,8 @@ export const queryKeys = {
   aiHealth: ["ai", "health"] as const,
   aiUsage: (groupBy: string) => ["ai", "usage", groupBy] as const,
   aiUsageRecords: ["ai", "usage-records"] as const,
+  plans: (taskId: string) => ["tasks", "plans", taskId] as const,
+  plan: (planId: string) => ["plans", planId] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,
 };

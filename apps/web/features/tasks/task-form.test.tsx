@@ -60,6 +60,16 @@ describe("TaskForm", () => {
         objective: "Find 50 AI startups in India",
         description: null,
         project_id: "p1",
+        // Planning hints left empty are sent as "none".
+        hints: {
+          target_count: null,
+          required_fields: [],
+          verification_requirements: null,
+          scope_constraints: null,
+          max_target_entities: null,
+          max_execution_minutes: null,
+          max_ai_cost_usd: null,
+        },
       }),
     );
   });

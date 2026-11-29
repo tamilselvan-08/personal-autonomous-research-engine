@@ -8,7 +8,7 @@ export const STATUS_META: Record<TaskStatus, { label: string; tone: StatusTone; 
   awaiting_approval: {
     label: "Awaiting approval",
     tone: "warning",
-    hint: "Plan ready. Review and approve it to run.",
+    hint: "Plan ready for review. Approval arrives in a later release.",
   },
   approved: { label: "Approved", tone: "accent", hint: "Plan approved and ready to run." },
   queued: { label: "Queued", tone: "neutral", hint: "Waiting for a worker." },

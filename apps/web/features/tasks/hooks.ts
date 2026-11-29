@@ -14,7 +14,12 @@ export function useTaskList(params: TaskListParams) {
 }
 
 export function useTask(id: string) {
-  return useQuery({ queryKey: queryKeys.task(id), queryFn: () => api.tasks.get(id) });
+  return useQuery({
+    queryKey: queryKeys.task(id),
+    queryFn: () => api.tasks.get(id),
+    // While a plan is being generated (possibly from another tab), follow the status.
+    refetchInterval: (query) => (query.state.data?.status === "planning" ? 4000 : false),
+  });
 }
 
 function useInvalidateTasks() {

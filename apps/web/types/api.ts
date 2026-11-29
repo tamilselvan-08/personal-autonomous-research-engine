@@ -59,6 +59,7 @@ export interface ResearchTask {
   status: TaskStatus;
   project_id: string | null;
   project: ProjectSummary | null;
+  hints: TaskHints;
   status_changed_at: string;
   created_at: string;
   updated_at: string;
@@ -90,6 +91,7 @@ export interface TaskInput {
   objective: string;
   description: string | null;
   project_id: string | null;
+  hints?: Partial<TaskHints>;
 }
 
 export interface ProjectInput {
@@ -413,4 +415,179 @@ export interface ErrorEnvelope {
     details: { fields?: FieldError[] } & Record<string, unknown>;
     request_id: string | null;
   };
+}
+
+// --- Research planner (Phase 3) -------------------------------------------------------
+
+export interface TaskHints {
+  target_count: number | null;
+  required_fields: string[];
+  verification_requirements: string | null;
+  scope_constraints: string | null;
+  max_target_entities: number | null;
+  max_execution_minutes: number | null;
+  max_ai_cost_usd: number | null;
+}
+
+export type PlanLevel = "high" | "medium" | "low";
+
+export interface PlanScope {
+  research_topic: string;
+  geographic_scope: string | null;
+  time_period: string | null;
+  target_entity_count: number | null;
+  target_entity_type: string | null;
+  inclusion_criteria: string[];
+  exclusion_criteria: string[];
+  assumptions: string[];
+  limitations: string[];
+}
+
+export interface ResearchQuestion {
+  question_id: string;
+  research_question: string;
+  purpose: string;
+  related_fields: string[];
+}
+
+export interface PlanDataField {
+  field_name: string;
+  field_description: string;
+  data_type: string;
+  required: boolean;
+  verification_required: boolean;
+  expected_source_types: string[];
+  extraction_instructions: string;
+  user_requested: boolean;
+}
+
+export interface PlanSubtask {
+  subtask_id: string;
+  title: string;
+  description: string;
+  objective: string;
+  search_queries: string[];
+  target_entities: string[];
+  required_fields: string[];
+  expected_output: string;
+  source_requirements: string[];
+  dependencies: string[];
+  priority: PlanLevel;
+}
+
+export interface SourceCategory {
+  category: string;
+  why_relevant: string;
+  information_provided: string;
+  expected_reliability: PlanLevel;
+  independent_verification_required: boolean;
+}
+
+export interface VerificationStrategy {
+  fields_requiring_verification: string[];
+  min_independent_sources: number;
+  source_independence_rules: string[];
+  conflict_detection: string[];
+  missing_data_handling: string[];
+  evidence_requirements: string[];
+  confidence_criteria: string[];
+}
+
+export interface PlanLimits {
+  max_target_entities: number;
+  max_subtasks: number;
+  max_search_queries: number;
+  max_pages_per_entity: number;
+  max_depth: number;
+  max_execution_minutes: number;
+  max_ai_cost_usd: number;
+  stop_conditions: string[];
+}
+
+export interface LimitSource {
+  limit: string;
+  value: number;
+  source: "user" | "planner" | "default" | "ceiling" | "plan_size";
+  note: string | null;
+}
+
+export interface EstimateRange {
+  low: number;
+  high: number;
+  unit: string;
+}
+
+export interface ResourceEstimates {
+  kind: "estimate";
+  subtask_count: number;
+  search_query_count: number;
+  target_entities: number;
+  potential_sources: EstimateRange;
+  pages_to_fetch: EstimateRange;
+  extracted_values: EstimateRange;
+  duration_minutes: EstimateRange;
+  ai_cost_usd: EstimateRange | null;
+  ai_cost_basis: string;
+  basis: string[];
+}
+
+export interface PlanRisks {
+  research_difficulties: string[];
+  data_availability_risks: string[];
+  source_reliability_risks: string[];
+  ambiguous_requirements: string[];
+  duplication_risks: string[];
+  scope_limitations: string[];
+  recommendations: string[];
+}
+
+export interface ResearchPlanContent {
+  schema_version: number;
+  title: string;
+  objective_summary: string;
+  scope: PlanScope;
+  research_questions: ResearchQuestion[];
+  data_fields: PlanDataField[];
+  suggested_fields: PlanDataField[];
+  subtasks: PlanSubtask[];
+  source_strategy: { categories: SourceCategory[]; notes: string[] };
+  verification_strategy: VerificationStrategy;
+  limits: PlanLimits;
+  limit_sources: LimitSource[];
+  estimates: ResourceEstimates;
+  risks: PlanRisks;
+}
+
+export interface ResearchPlanSummary {
+  id: string;
+  task_id: string;
+  version: number;
+  status: "generated";
+  source: "generated" | "regenerated";
+  title: string;
+  content_hash: string;
+  planner_provider: string;
+  planner_model: string;
+  routing_role: string;
+  created_at: string;
+}
+
+export interface ResearchPlan extends ResearchPlanSummary {
+  parent_plan_id: string | null;
+  schema_version: number;
+  prompt_version: string;
+  feedback: string | null;
+  objective_summary: string;
+  content: ResearchPlanContent;
+  validation: { warnings: string[]; repairs: number };
+  generation: {
+    attempts: number;
+    latency_ms: number;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    est_cost_usd: string | null;
+    used_fallback: boolean;
+  };
+  input_snapshot: Record<string, unknown>;
+  is_latest: boolean;
 }

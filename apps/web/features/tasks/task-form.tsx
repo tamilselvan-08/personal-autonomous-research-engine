@@ -1,14 +1,17 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field, Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { useProjectOptions } from "@/features/projects/hooks";
 import {
+  EMPTY_HINTS,
   TASK_LIMITS,
   toTaskInput,
   validateTaskForm,
+  type HintFormValues,
   type TaskFormErrors,
   type TaskFormValues,
 } from "@/features/tasks/validation";
@@ -29,12 +32,17 @@ export function TaskForm({ initial, submitLabel, onSubmit, onCancel }: TaskFormP
     objective: initial?.objective ?? "",
     description: initial?.description ?? "",
     projectId: initial?.projectId ?? "",
+    hints: initial?.hints ?? { ...EMPTY_HINTS },
   });
+  const hints = values.hints ?? EMPTY_HINTS;
+  const hasHints = Object.values(initial?.hints ?? EMPTY_HINTS).some((v) => v.trim());
+  const setHint = (key: keyof HintFormValues) => (value: string) =>
+    setValues((v) => ({ ...v, hints: { ...(v.hints ?? EMPTY_HINTS), [key]: value } }));
   const [errors, setErrors] = useState<TaskFormErrors & { project_id?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const set = (key: keyof TaskFormValues) => (value: string) =>
+  const set = (key: Exclude<keyof TaskFormValues, "hints">) => (value: string) =>
     setValues((v) => ({ ...v, [key]: value }));
 
   async function handleSubmit(event: FormEvent) {
@@ -132,6 +140,44 @@ export function TaskForm({ initial, submitLabel, onSubmit, onCancel }: TaskFormP
           ))}
         </NativeSelect>
       </Field>
+
+      <details className="group rounded-md border" open={hasHints || undefined}>
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium">
+          <span>
+            Planning hints <span className="font-normal text-muted-foreground">(optional)</span>
+          </span>
+          <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="space-y-4 border-t px-3 py-4">
+          <p className="text-[13px] text-muted-foreground">
+            The planner keeps these exactly. Limits are hard limits: a plan may stay below them
+            but never above.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="target-count" label="Target count" error={errors.targetCount} hint="How many entities to find.">
+              <Input id="target-count" inputMode="numeric" value={hints.targetCount} onChange={(e) => setHint("targetCount")(e.target.value)} aria-invalid={!!errors.targetCount} />
+            </Field>
+            <Field id="max-entities" label="Maximum entities" error={errors.maxEntities}>
+              <Input id="max-entities" inputMode="numeric" value={hints.maxEntities} onChange={(e) => setHint("maxEntities")(e.target.value)} aria-invalid={!!errors.maxEntities} />
+            </Field>
+            <Field id="max-minutes" label="Maximum run time (minutes)" error={errors.maxMinutes}>
+              <Input id="max-minutes" inputMode="numeric" value={hints.maxMinutes} onChange={(e) => setHint("maxMinutes")(e.target.value)} aria-invalid={!!errors.maxMinutes} />
+            </Field>
+            <Field id="max-cost" label="Maximum AI cost (USD)" error={errors.maxCost}>
+              <Input id="max-cost" inputMode="decimal" value={hints.maxCost} onChange={(e) => setHint("maxCost")(e.target.value)} aria-invalid={!!errors.maxCost} />
+            </Field>
+          </div>
+          <Field id="required-fields" label="Required data fields" error={errors.requiredFields} hint="Separate with commas, e.g. company name, website, total funding.">
+            <Input id="required-fields" value={hints.requiredFields} onChange={(e) => setHint("requiredFields")(e.target.value)} aria-invalid={!!errors.requiredFields} />
+          </Field>
+          <Field id="verification" label="Verification requirements" hint="e.g. Confirm funding with two independent sources.">
+            <Textarea id="verification" rows={2} value={hints.verificationRequirements} onChange={(e) => setHint("verificationRequirements")(e.target.value)} />
+          </Field>
+          <Field id="constraints" label="Scope and constraints" hint="e.g. Only companies founded after 2018; exclude subsidiaries.">
+            <Textarea id="constraints" rows={2} value={hints.scopeConstraints} onChange={(e) => setHint("scopeConstraints")(e.target.value)} />
+          </Field>
+        </div>
+      </details>
 
       {formError ? (
         <p role="alert" className="text-sm text-destructive">

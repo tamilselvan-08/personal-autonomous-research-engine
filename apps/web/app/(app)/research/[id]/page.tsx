@@ -1,20 +1,22 @@
 "use client";
 
-import { Lock, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { Lock, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
+import { PlanPanel } from "@/features/plans/plan-panel";
 import { DeleteTaskDialog } from "@/features/tasks/delete-task-dialog";
 import { useTask } from "@/features/tasks/hooks";
 import { StatusBadge } from "@/features/tasks/status-badge";
 import { ApiError, errorMessage } from "@/lib/api-client";
 import { STATUS_META } from "@/lib/status";
 import { formatDateTime } from "@/lib/utils";
+import type { ResearchTask } from "@/types/api";
 
 function Meta({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -22,6 +24,45 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
       <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
       <dd className="text-sm">{children}</dd>
     </div>
+  );
+}
+
+function HintsCard({ hints }: { hints: ResearchTask["hints"] }) {
+  const rows: [string, React.ReactNode][] = [];
+  if (hints.target_count) rows.push(["Target count", hints.target_count]);
+  if (hints.required_fields.length)
+    rows.push([
+      "Required fields",
+      <span key="f" className="flex flex-wrap gap-1">
+        {hints.required_fields.map((f) => (
+          <code key={f} className="rounded bg-muted px-1.5 py-0.5 text-[12px]">
+            {f}
+          </code>
+        ))}
+      </span>,
+    ]);
+  if (hints.verification_requirements) rows.push(["Verification", hints.verification_requirements]);
+  if (hints.scope_constraints) rows.push(["Scope and constraints", hints.scope_constraints]);
+  if (hints.max_target_entities) rows.push(["Maximum entities", hints.max_target_entities]);
+  if (hints.max_execution_minutes)
+    rows.push(["Maximum run time", `${hints.max_execution_minutes} minutes`]);
+  if (hints.max_ai_cost_usd != null) rows.push(["Maximum AI cost", `$${hints.max_ai_cost_usd}`]);
+  if (!rows.length) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Planning hints</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {rows.map(([label, value]) => (
+            <Meta key={label} label={label}>
+              {value}
+            </Meta>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -78,8 +119,8 @@ export default function TaskDetailPage() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
-        <div className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
               <CardTitle>Objective</CardTitle>
@@ -100,18 +141,8 @@ export default function TaskDetailPage() {
               </CardContent>
             </Card>
           ) : null}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Sparkles className="size-4 text-muted-foreground" aria-hidden /> Research plan
-              </CardTitle>
-              <CardDescription>
-                Coming soon. In a later release PARE will turn this objective into a structured
-                plan — queries, sources, fields and limits — for you to review and approve before
-                any research runs.
-              </CardDescription>
-            </CardHeader>
-          </Card>
+          <HintsCard hints={t.hints} />
+          <PlanPanel task={t} />
         </div>
 
         <Card className="h-fit">
@@ -137,7 +168,7 @@ export default function TaskDetailPage() {
               {!t.is_editable ? (
                 <p className="flex items-start gap-2 rounded-md bg-muted p-2 text-[13px] text-muted-foreground">
                   <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  Only draft tasks can be edited.
+                  This task can&apos;t be edited while it is {t.status.replace("_", " ")}.
                 </p>
               ) : null}
             </dl>
