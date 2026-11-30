@@ -171,3 +171,103 @@ def test_0004_research_plans_upgrade_and_downgrade(scratch_url: str) -> None:
         command.upgrade(cfg, "head")
     finally:
         engine.dispose()
+
+
+def test_0005_approvals_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as conn:
+            uid = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash) "
+                    "VALUES (gen_random_uuid(), 'a@example.com', 'A', 'x') RETURNING id"
+                )
+            ).scalar()
+            tid = conn.execute(
+                text(
+                    "INSERT INTO research_tasks (id, owner_id, title, objective, status) "
+                    "VALUES (gen_random_uuid(), :u, 'T', 'Objective text', 'approved') "
+                    "RETURNING id"
+                ),
+                {"u": uid},
+            ).scalar()
+            pid = conn.execute(
+                text(
+                    "INSERT INTO research_plans (id, task_id, owner_id, version, schema_version, "
+                    "status, source, content, content_hash, input_snapshot, validation, "
+                    "planner_provider, planner_model, routing_role, prompt_version, generation) "
+                    "VALUES (gen_random_uuid(), :t, :u, 1, 1, 'approved', 'edited', "
+                    "'{\"title\": \"x\"}', repeat('a', 64), '{}', '{}', 'P', 'm', 'planner', "
+                    "'planner-v1', '{}') RETURNING id"
+                ),
+                {"t": tid, "u": uid},
+            ).scalar()
+            conn.execute(
+                text(
+                    "INSERT INTO plan_approvals (id, plan_id, task_id, owner_id, plan_version, "
+                    "content_hash, status, approved_by, limits_snapshot) VALUES "
+                    "(gen_random_uuid(), :p, :t, :u, 1, repeat('a', 64), 'active', :u, '{}')"
+                ),
+                {"p": pid, "t": tid, "u": uid},
+            )
+
+        command.downgrade(cfg, "0004")
+        with engine.connect() as conn:
+            assert "plan_approvals" not in inspect(conn).get_table_names()
+            row = conn.execute(text("SELECT status, source FROM research_plans")).one()
+            assert tuple(row) == ("generated", "regenerated")
+            task_status = conn.execute(text("SELECT status FROM research_tasks")).scalar()
+            assert task_status == "awaiting_approval"
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert "plan_approvals" in inspect(conn).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_0005_backfills_superseded_versions(scratch_url: str) -> None:
+    """Plans generated before the lifecycle existed: only each task's latest stays current."""
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "0004")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as conn:
+            uid = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash) "
+                    "VALUES (gen_random_uuid(), 'b@example.com', 'B', 'x') RETURNING id"
+                )
+            ).scalar()
+            tid = conn.execute(
+                text(
+                    "INSERT INTO research_tasks (id, owner_id, title, objective) "
+                    "VALUES (gen_random_uuid(), :u, 'T', 'Objective text') RETURNING id"
+                ),
+                {"u": uid},
+            ).scalar()
+            for version in (1, 2, 3):
+                conn.execute(
+                    text(
+                        "INSERT INTO research_plans (id, task_id, owner_id, version, "
+                        "schema_version, status, source, content, content_hash, input_snapshot, "
+                        "validation, planner_provider, planner_model, routing_role, "
+                        "prompt_version, generation) VALUES (gen_random_uuid(), :t, :u, :v, 1, "
+                        "'generated', 'generated', '{}', repeat('a', 64), '{}', '{}', 'P', 'm', "
+                        "'planner', 'planner-v1', '{}')"
+                    ),
+                    {"t": tid, "u": uid, "v": version},
+                )
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT version, status FROM research_plans ORDER BY version")
+            ).all()
+            assert [tuple(r) for r in rows] == [
+                (1, "superseded"),
+                (2, "superseded"),
+                (3, "generated"),
+            ]
+    finally:
+        engine.dispose()

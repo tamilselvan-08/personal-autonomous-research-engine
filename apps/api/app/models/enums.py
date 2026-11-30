@@ -72,12 +72,24 @@ class SecretKind(enum.StrEnum):
 
 
 class PlanStatus(enum.StrEnum):
-    """Review state of a plan version. Phase 3 only creates unapproved plans; approval
-    states arrive with the Phase 4 approval workflow."""
+    """Review state of one plan version (transitions in app.domain.plan_lifecycle)."""
 
     GENERATED = "generated"
+    UNDER_REVIEW = "under_review"
+    CHANGES_REQUESTED = "changes_requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"  # a newer version of the same task exists
+    APPROVAL_REVOKED = "approval_revoked"
 
 
 class PlanSource(enum.StrEnum):
     GENERATED = "generated"  # first plan, or a fresh generation
     REGENERATED = "regenerated"  # generated from an earlier version (optionally with feedback)
+    EDITED = "edited"  # saved by the user from the review editor
+
+
+class ApprovalStatus(enum.StrEnum):
+    ACTIVE = "active"  # the task may become eligible for execution
+    REVOKED = "revoked"  # withdrawn by the user
+    SUPERSEDED = "superseded"  # a newer plan version replaced the approved one
