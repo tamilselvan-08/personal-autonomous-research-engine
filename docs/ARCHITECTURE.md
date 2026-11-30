@@ -1,8 +1,9 @@
 # PARE — Architecture
 
-What is built today (Phases 1–3) and how the pieces fit. Requirements live in
+What is built today (Phases 1–4) and how the pieces fit. Requirements live in
 [PRD.md](PRD.md); the AI provider layer is detailed in [AI_PROVIDERS.md](AI_PROVIDERS.md)
-and the research planner in [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md).
+the research planner in [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md), and plan review and
+approval in [PLAN_REVIEW.md](PLAN_REVIEW.md).
 Where this document and the code disagree, the code is right — please fix this file.
 
 ---
@@ -32,12 +33,12 @@ Docker*), including against a hosted PostgreSQL such as Supabase.
 | `schemas/` | Pydantic request/response models | Responses never carry secrets (keys are `SecretStr` in, `key_masked` out) |
 | `services/` | Business logic, one module per area | Every function takes `owner_id`; ownership is checked here |
 | `repositories/` | Non-trivial query construction (tasks, plans) | Always owner-scoped |
-| `domain/` | Pure rules: research-task state machine, research-plan validation/limits/estimates/hashing | No I/O |
+| `domain/` | Pure rules: task state machine, plan lifecycle, plan validation/limits/estimates/hashing, version diff | No I/O |
 | `models/` | SQLAlchemy models | UUID keys, timezone-aware timestamps, `VARCHAR`+`CHECK` enums |
 | `ai/` | Provider calls and routing | See §4 |
 | `core/` | Config, DB sessions, security (JWT, bcrypt), crypto, errors, logging, middleware, rate limits | No feature logic |
 | `cli.py` | Maintenance: master-key generation, rotation, checks | |
-| `alembic/versions/` | Schema migrations `0001`–`0004` | Up/down tested; model/migration drift tested |
+| `alembic/versions/` | Schema migrations `0001`–`0005` | Up/down tested; model/migration drift tested |
 
 **Request path:** `RequestContextMiddleware` (request id, timing log) → CORS → trusted
 hosts → CSRF origin check → security headers → route. Errors are converted to one JSON
@@ -55,7 +56,8 @@ must send `X-PARE-CSRF: 1` on state-changing requests. Scripts may use
 | Area | Tables |
 |---|---|
 | Accounts & work | `users`, `projects`, `research_tasks` (with planning `hints`), `audit_events` |
-| Research plans | `research_plans` — immutable versions (a trigger blocks content changes) |
+| Research plans | `research_plans` — immutable versions with a review status (a trigger blocks content changes) |
+| Approvals | `plan_approvals` — one exact version + hash per approval; one active per task; never deleted (revoked/superseded instead) |
 | AI providers | `secrets`, `ai_providers`, `ai_models`, `model_routes`, `ai_routing_policies`, `usage_records` |
 
 Every user-owned row has `owner_id` with an index; deleting a user cascades. Usage history
@@ -98,7 +100,20 @@ keeps provider/model name snapshots so it survives deletion of the provider. Det
 ```
 
 Planning never starts research: there are no search, fetch, browser or execution
-components yet, and no approval endpoint. Details: [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md).
+components yet. Details: [RESEARCH_PLANNER.md](RESEARCH_PLANNER.md).
+
+## 4b. Plan review, approval and execution eligibility
+
+```
+ review page ─► plan_review_service (task row locked, client's version/hash/status checked)
+                  ├─ edit  → finalise_edit (strict) → new version; older ones superseded
+                  ├─ decide → plan_lifecycle transition (under review / changes / rejected)
+                  ├─ approve → re-hash + validate → plan_approvals row (trigger + unique index)
+                  └─ revoke  → approval kept as revoked; task back to awaiting approval
+ future execution ─► execution_eligibility.check_execution_eligibility(task)  (checks only)
+```
+
+Review events go to the existing `audit_events` log. Details: [PLAN_REVIEW.md](PLAN_REVIEW.md).
 
 ## 5. Frontend (`apps/web`)
 
@@ -129,4 +144,7 @@ CI (`.github/workflows`) runs the backend suite, frontend checks and a Docker Co
 | Development Prompt 03: `/research-tasks/{id}/plans/...` | `/tasks/{id}/plans/...` (plus `/research-plans/{id}` as specified) | The task API already lives under `/tasks` |
 | Prompt 03: "no planner model configured → error" | A role without its own chain uses the **default** chain (Phase 2 rule); the plan records `routing_role` and the UI shows "(default chain)". Error only when neither exists | Keeps the documented Phase 2 behaviour visible rather than silent |
 | PRD §6.4 FR-PLN-004/005 (structured plan editor, diff) | Not implemented; plans are read-only | Out of Prompt 03 scope |
-| PRD §14.2 `research_plans.is_locked` | Versions are always immutable (trigger) | Stricter; approval locking arrives with Phase 4 |
+| PRD §14.2 `research_plans.is_locked` | Versions are always immutable (trigger) | Stricter than a lock flag |
+| PRD §15.4 `POST /plans/{id}/versions`, `GET /plans/{id}/diff` | `PUT /research-plans/{id}/review`, `GET /research-plans/{id}/compare` (Prompt 04 names) | Prompt 04 is newer |
+| Prompt 04 suggested a `plan_review_events` table | Review events use the existing `audit_events` table | Avoids a redundant table (Prompt 04 §9 allows this) |
+| Prompt 04 endpoint list | Adds `POST /research-plans/{id}/review-decision` (start review / request changes / reject) and `GET /tasks/{id}/execution-eligibility` | Needed for the lifecycle and to expose the eligibility check |

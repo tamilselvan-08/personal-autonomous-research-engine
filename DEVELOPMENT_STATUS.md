@@ -1,14 +1,74 @@
 # PARE — Development Status
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-11-30_
 
 | Phase (PRD §26) | Status |
 |---|---|
 | 1. Foundation (base application) | **Done** — committed as the recovery point `39e8cb3` |
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
-| 4. Plan review & human approval | Not started — next milestone (Development Prompt 04) |
-| 5–7 | Not started |
+| 4. Plan review & human approval | **Done** (Development Prompt 04) |
+| 5. Search provider integration & source discovery | Not started — next milestone (Development Prompt 05) |
+| 6–7 | Not started |
+
+---
+
+## Phase 4 — Plan Review & Human Approval (2026-11-30)
+
+Checkpoint before this phase: tag `checkpoint/pre-phase4` → `af4ffbc` (local tag). Baseline
+before changes: Phases 1–3 backend suite green (one run was disturbed only by adding the
+new migration file mid-run).
+
+### What was built
+
+- **Lifecycle** (`app/domain/plan_lifecycle.py`): seven plan statuses with one transition
+  table and the allowed actions per version; new versions supersede older ones and never
+  inherit approval.
+- **Editing** (`finalise_edit`): structured edits saved as new immutable versions with strict
+  validation (requested fields and target kept, no unsafe limits, no duplicates or broken
+  dependencies, no prohibited techniques); estimates recomputed.
+- **Comparison** (`app/domain/plan_diff.py`): added/removed/changed fields, questions,
+  subtasks, source categories; before/after for limits, verification, scope, risks.
+- **Approval & revocation** (`app/services/plan_review_service.py`): exact version + hash,
+  explicit `confirm: true`, task row lock, re-hash and re-validation, one active approval
+  per task (partial unique index), DB triggers for approval integrity, revocation keeps the
+  record; review events in `audit_events`.
+- **Execution eligibility** (`app/services/execution_eligibility.py`): reusable check with
+  reason codes; read-only endpoint; no execution.
+- **Database** (migration `0005`): plan statuses, `status_changed_at`, `plan_approvals`,
+  triggers, backfill of superseded versions.
+- **UI**: review page with status, metadata, eligibility, actions, collapsible sections,
+  structured editor, version comparison, approval/revocation dialogs, approval and review
+  history; task page links to it.
+
+### Verification performed (2026-11-30)
+
+| Check | Result |
+|---|---|
+| Backend tests (`pytest --cov=app`) | **402 passed**, 18 skipped (opt-in live checks), coverage 94 % |
+| Phase 4 API tests | 30 (review, decisions, edits incl. 9 invalid-edit cases, diff, approval, hash/version checks, concurrency, transaction failure, DB triggers, tampering, revocation, supersession, ownership, end-to-end) |
+| Mutation check | Removing the approval hash check makes 2 tests fail (restored) |
+| Migration `0005` up/down with an approval present; backfill; drift check | pass |
+| `ruff check` / `ruff format --check` | clean |
+| Frontend `typecheck`, `lint`, `vitest` (52 tests), `next build` | all pass |
+| Browser (local stack + stub planner) | start review → edit (v3) → compare v2/v3 (exactly the two edits) → approve with summary dialog → eligible → revoke with reason → history shows everything → not eligible; no overflow at 375 px on the review page and in the editor |
+
+### Not yet verified (Phase 4)
+
+- [ ] Docker build with migration `0005` (CI `compose` job).
+- [ ] Plans from a live provider reviewed end to end (only scripted/stub plans so far).
+
+### Known limitations (Phase 4)
+
+- Single-user ownership (no separate reviewer role or multi-person approval).
+- Structured editor only (no raw-JSON mode); cancelling discards edits.
+- Review history shows the latest 500 events per task.
+- Eligibility is a check only; future execution modules must call it.
+
+### Recommended next milestone
+
+**Development Prompt 05 — Search Provider Integration & Source Discovery.** Do not start
+until instructed.
 
 ---
 
@@ -73,11 +133,6 @@ overflowed at phone width.
 - A role without its own chain uses the default chain (recorded per plan as
   `routing_role`); Prompt 03 asked for an error when no planner is configured — the error
   is raised only when neither the planner nor the default chain exists.
-
-### Recommended next milestone
-
-**Development Prompt 04 — Research Plan Review & Human Approval Workflow.** Do not start
-until instructed.
 
 ---
 
