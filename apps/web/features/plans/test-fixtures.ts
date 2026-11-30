@@ -1,0 +1,183 @@
+import type { ResearchPlan, ResearchPlanSummary, ResearchTask } from "@/types/api";
+
+/** Shared test data for the planner and review UI tests. */
+export const TASK: ResearchTask = {
+  id: "t1",
+  title: "Bengaluru AI startups",
+  objective: "Identify AI startups in Bengaluru with public funding.",
+  description: null,
+  status: "draft",
+  project_id: null,
+  project: null,
+  hints: {
+    target_count: null,
+    required_fields: [],
+    verification_requirements: null,
+    scope_constraints: null,
+    max_target_entities: null,
+    max_execution_minutes: null,
+    max_ai_cost_usd: null,
+  },
+  status_changed_at: "2026-11-29T10:00:00Z",
+  created_at: "2026-11-29T10:00:00Z",
+  updated_at: "2026-11-29T10:00:00Z",
+  is_editable: true,
+  is_deletable: true,
+};
+
+export function makePlan(version: number, title = `Plan title v${version}`): ResearchPlan {
+  return {
+    id: `p${version}`,
+    task_id: "t1",
+    version,
+    status: "generated",
+    source: version === 1 ? "generated" : "regenerated",
+    title,
+    content_hash: "a".repeat(64),
+    planner_provider: "Planner AI",
+    planner_model: "plan-model",
+    routing_role: "planner",
+    created_at: `2026-11-29T1${version}:00:00Z`,
+    parent_plan_id: version === 1 ? null : `p${version - 1}`,
+    schema_version: 1,
+    prompt_version: "planner-v1",
+    feedback: null,
+    objective_summary: "Find Bengaluru AI startups and their funding.",
+    validation: { warnings: ["No value was given for max_depth; PARE used its configurable defaults."], repairs: 0 },
+    generation: {
+      attempts: 1,
+      latency_ms: 4000,
+      input_tokens: 1200,
+      output_tokens: 900,
+      est_cost_usd: null,
+      used_fallback: false,
+    },
+    input_snapshot: {},
+    is_latest: true,
+    content: {
+      schema_version: 1,
+      title,
+      objective_summary: "Find Bengaluru AI startups and their funding.",
+      scope: {
+        research_topic: "AI startups in Bengaluru",
+        geographic_scope: "Bengaluru, India",
+        time_period: null,
+        target_entity_count: 25,
+        target_entity_type: "Company",
+        inclusion_criteria: ["Headquartered in Bengaluru"],
+        exclusion_criteria: ["Subsidiaries"],
+        assumptions: ["AI is central to the product"],
+        limitations: ["Private funding may be undisclosed"],
+      },
+      research_questions: [
+        {
+          question_id: "q1",
+          research_question: "Which AI startups are based in Bengaluru?",
+          purpose: "Build the candidate list",
+          related_fields: ["company_name"],
+        },
+      ],
+      data_fields: [
+        {
+          field_name: "company_name",
+          field_description: "Company name",
+          data_type: "string",
+          required: true,
+          verification_required: false,
+          expected_source_types: ["official_website"],
+          extraction_instructions: "Use the official name",
+          user_requested: true,
+        },
+        {
+          field_name: "total_funding_usd",
+          field_description: "Reported funding",
+          data_type: "money",
+          required: false,
+          verification_required: true,
+          expected_source_types: ["news"],
+          extraction_instructions: "Sum of rounds",
+          user_requested: false,
+        },
+      ],
+      suggested_fields: [],
+      subtasks: [
+        {
+          subtask_id: "s1",
+          title: "Discover candidates",
+          description: "Find candidates in directories and news.",
+          objective: "Candidate list",
+          search_queries: ["Bengaluru AI startups"],
+          target_entities: [],
+          required_fields: ["company_name"],
+          expected_output: "List of companies",
+          source_requirements: [],
+          dependencies: [],
+          priority: "high",
+        },
+      ],
+      source_strategy: {
+        categories: [
+          {
+            category: "news",
+            why_relevant: "Funding announcements.",
+            information_provided: "Funding rounds",
+            expected_reliability: "medium",
+            independent_verification_required: true,
+          },
+        ],
+        notes: [],
+      },
+      verification_strategy: {
+        fields_requiring_verification: ["total_funding_usd"],
+        min_independent_sources: 2,
+        source_independence_rules: ["Different publishers"],
+        conflict_detection: [],
+        missing_data_handling: [],
+        evidence_requirements: [],
+        confidence_criteria: [],
+      },
+      limits: {
+        max_target_entities: 30,
+        max_subtasks: 4,
+        max_search_queries: 10,
+        max_pages_per_entity: 6,
+        max_depth: 2,
+        max_execution_minutes: 90,
+        max_ai_cost_usd: 3,
+        stop_conditions: ["Stop when any limit above is reached."],
+      },
+      limit_sources: [
+        { limit: "max_target_entities", value: 30, source: "planner", note: null },
+        { limit: "max_depth", value: 2, source: "default", note: "Assumed: configurable default." },
+      ],
+      estimates: {
+        kind: "estimate",
+        subtask_count: 1,
+        search_query_count: 1,
+        target_entities: 25,
+        potential_sources: { low: 3, high: 10, unit: "sources" },
+        pages_to_fetch: { low: 28, high: 160, unit: "pages" },
+        extracted_values: { low: 30, high: 50, unit: "values" },
+        duration_minutes: { low: 1, high: 6, unit: "minutes" },
+        ai_cost_usd: null,
+        ai_cost_basis: "Not estimated: no prices are set for the model that will extract data.",
+        basis: ["3–10 useful results per search query."],
+      },
+      risks: {
+        research_difficulties: ["Funding is often undisclosed"],
+        data_availability_risks: [],
+        source_reliability_risks: [],
+        ambiguous_requirements: [],
+        duplication_risks: [],
+        scope_limitations: [],
+        recommendations: ["Add founding year"],
+      },
+    },
+  };
+}
+
+export function summary(p: ResearchPlan): ResearchPlanSummary {
+  const { id, task_id, version, status, source, title, content_hash, planner_provider, planner_model, routing_role, created_at } = p;
+  return { id, task_id, version, status, source, title, content_hash, planner_provider, planner_model, routing_role, created_at };
+}
+

@@ -1,6 +1,6 @@
 "use client";
 
-import { History, RefreshCw, Sparkles } from "lucide-react";
+import { ClipboardCheck, History, RefreshCw, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
@@ -20,6 +20,7 @@ import { ErrorState, Skeleton, Spinner } from "@/components/ui/misc";
 import { useGeneratePlan, usePlan, usePlanVersions, useRegeneratePlan } from "@/features/plans/hooks";
 import { PlanView } from "@/features/plans/plan-view";
 import { ApiError, errorMessage } from "@/lib/api-client";
+import { planStatusMeta } from "@/features/plans/status";
 import { formatDateTime } from "@/lib/utils";
 import type { ResearchPlanSummary, ResearchTask } from "@/types/api";
 
@@ -243,7 +244,9 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
           <div className="min-w-0 space-y-1">
             <p className="truncate text-sm font-semibold">{current?.content.title ?? latest.title}</p>
             <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
-              <Badge tone="warning">Not approved</Badge>
+              {current ? (
+                <Badge tone={planStatusMeta(current.status).tone}>{planStatusMeta(current.status).label}</Badge>
+              ) : null}
               {current ? (
                 <>
                   <span>Version {current.version}</span>
@@ -260,6 +263,11 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
             <VersionPicker versions={list} value={planId ?? latest.id} onChange={setSelectedId} />
+            <Button size="sm" asChild>
+              <Link href={`/research/${task.id}/plans/${planId ?? latest.id}`}>
+                <ClipboardCheck /> Review plan
+              </Link>
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -289,7 +297,8 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
         ) : null}
 
         <p className="border-t pt-4 text-[12px] text-muted-foreground">
-          Approving a plan and running research arrive in a later release. Plan hash{" "}
+          Review, edit, compare and approve the plan on its review page. Running research arrives
+          in a later release. Plan hash{" "}
           <code title={current?.content_hash}>{current?.content_hash.slice(0, 12)}</code>
         </p>
       </CardContent>

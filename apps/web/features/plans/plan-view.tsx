@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Info } from "lucide-react";
+import { AlertTriangle, ChevronDown, Info } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,7 @@ import type {
   ResearchPlan,
 } from "@/types/api";
 
-const SOURCE_LABELS: Record<string, string> = {
+export const SOURCE_LABELS: Record<string, string> = {
   official_website: "Official websites",
   official_documentation: "Official documentation",
   government_regulatory: "Government & regulatory",
@@ -67,15 +67,22 @@ export function formatRange(r: EstimateRange): string {
   return r.low === r.high ? `${fmt(r.low)}${unit}` : `${fmt(r.low)}–${fmt(r.high)}${unit}`;
 }
 
+/** A collapsible plan section (open by default). */
 export function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <section className="space-y-3 border-t pt-5 first:border-t-0 first:pt-0">
-      <div className="space-y-0.5">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {description ? <p className="text-[13px] text-muted-foreground">{description}</p> : null}
-      </div>
-      {children}
-    </section>
+    <details open className="group space-y-3 border-t pt-5 first:border-t-0 first:pt-0">
+      <summary className="flex cursor-pointer list-none items-start justify-between gap-2">
+        <span className="space-y-0.5">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {description ? <span className="block text-[13px] text-muted-foreground">{description}</span> : null}
+        </span>
+        <ChevronDown
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      <div className="space-y-3 pt-3">{children}</div>
+    </details>
   );
 }
 
@@ -123,6 +130,7 @@ function FieldsTable({ fields, caption }: { fields: PlanDataField[]; caption: st
             <TH>Type</TH>
             <TH>Required</TH>
             <TH>Verify</TH>
+            <TH>Sources</TH>
           </TR>
         </THead>
         <TBody>
@@ -143,6 +151,9 @@ function FieldsTable({ fields, caption }: { fields: PlanDataField[]; caption: st
               <TD className="align-top text-[13px]">{f.data_type}</TD>
               <TD className="align-top text-[13px]">{f.required ? "Yes" : "No"}</TD>
               <TD className="align-top text-[13px]">{f.verification_required ? "Yes" : "No"}</TD>
+              <TD className="align-top text-[12px] text-muted-foreground">
+                {f.expected_source_types.map((t) => SOURCE_LABELS[t] ?? humanize(t)).join(", ") || "—"}
+              </TD>
             </TR>
           ))}
         </TBody>
@@ -233,6 +244,7 @@ export function PlanView({ plan }: { plan: ResearchPlan }) {
                 <Badge tone={LEVEL_TONE[s.priority]}>{s.priority} priority</Badge>
               </div>
               <p className="text-[13px] leading-relaxed">{s.description}</p>
+              <p className="text-[13px] text-muted-foreground">Objective: {s.objective}</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Labeled label="Search queries">
                   <List items={s.search_queries} empty="None (uses earlier results)." />
@@ -248,6 +260,16 @@ export function PlanView({ plan }: { plan: ResearchPlan }) {
                     : "Nothing"}
                 </Labeled>
                 <Labeled label="Expected output">{s.expected_output}</Labeled>
+                {s.target_entities.length ? (
+                  <Labeled label="Target entities">
+                    <List items={s.target_entities} />
+                  </Labeled>
+                ) : null}
+                {s.source_requirements.length ? (
+                  <Labeled label="Source requirements">
+                    <List items={s.source_requirements} />
+                  </Labeled>
+                ) : null}
               </div>
             </li>
           ))}

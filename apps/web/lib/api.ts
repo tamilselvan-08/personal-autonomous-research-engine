@@ -23,8 +23,16 @@ import type {
   Project,
   ProjectInput,
   Readiness,
+  Eligibility,
+  PlanApproval,
+  PlanDiff,
+  PlanEdit,
+  PlanReview,
+  PlanStatus,
+  PlanVersion,
   ResearchPlan,
   ResearchPlanSummary,
+  ReviewEvent,
   ResearchTask,
   TaskInput,
   TaskSort,
@@ -153,6 +161,26 @@ export const api = {
         body: { feedback: feedback || null },
       }),
   },
+  review: {
+    get: (planId: string) => apiRequest<PlanReview>(`/research-plans/${planId}/review`),
+    save: (planId: string, body: { base_content_hash: string; plan: PlanEdit; change_summary?: string | null }) =>
+      apiRequest<ResearchPlan>(`/research-plans/${planId}/review`, { method: "PUT", body }),
+    decide: (
+      planId: string,
+      body: { action: "start_review" | "request_changes" | "reject"; expected_status: PlanStatus; comment?: string | null },
+    ) => apiRequest<ResearchPlan>(`/research-plans/${planId}/review-decision`, { method: "POST", body }),
+    versions: (planId: string) => apiRequest<PlanVersion[]>(`/research-plans/${planId}/versions`),
+    compare: (planId: string, against: string) =>
+      apiRequest<PlanDiff>(`/research-plans/${planId}/compare`, { query: { against } }),
+    approve: (planId: string, body: { plan_version: number; content_hash: string; confirm: true; comment?: string | null }) =>
+      apiRequest<PlanApproval>(`/research-plans/${planId}/approve`, { method: "POST", body }),
+    revoke: (planId: string, body: { approval_id: string; reason?: string | null; confirm: true }) =>
+      apiRequest<PlanApproval>(`/research-plans/${planId}/revoke-approval`, { method: "POST", body }),
+    approvalHistory: (planId: string) =>
+      apiRequest<PlanApproval[]>(`/research-plans/${planId}/approval-history`),
+    reviewHistory: (planId: string) => apiRequest<ReviewEvent[]>(`/research-plans/${planId}/review-history`),
+    eligibility: (taskId: string) => apiRequest<Eligibility>(`/tasks/${taskId}/execution-eligibility`),
+  },
   system: {
     ready: () => apiRequest<Readiness>("/health/ready"),
     settings: () => apiRequest<AppSettings>("/settings"),
@@ -179,6 +207,11 @@ export const queryKeys = {
   aiUsageRecords: ["ai", "usage-records"] as const,
   plans: (taskId: string) => ["tasks", "plans", taskId] as const,
   plan: (planId: string) => ["plans", planId] as const,
+  review: (planId: string) => ["plans", planId, "review"] as const,
+  planVersions: (planId: string) => ["plans", planId, "versions"] as const,
+  compare: (planId: string, against: string) => ["plans", planId, "compare", against] as const,
+  approvalHistory: (planId: string) => ["plans", planId, "approvals"] as const,
+  reviewHistory: (planId: string) => ["plans", planId, "events"] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,
 };

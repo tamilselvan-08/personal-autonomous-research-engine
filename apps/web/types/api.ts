@@ -562,8 +562,8 @@ export interface ResearchPlanSummary {
   id: string;
   task_id: string;
   version: number;
-  status: "generated";
-  source: "generated" | "regenerated";
+  status: PlanStatus;
+  source: "generated" | "regenerated" | "edited";
   title: string;
   content_hash: string;
   planner_provider: string;
@@ -590,4 +590,128 @@ export interface ResearchPlan extends ResearchPlanSummary {
   };
   input_snapshot: Record<string, unknown>;
   is_latest: boolean;
+}
+
+// --- Plan review & approval (Phase 4) -------------------------------------------------
+
+export const PLAN_STATUSES = [
+  "generated",
+  "under_review",
+  "changes_requested",
+  "approved",
+  "rejected",
+  "superseded",
+  "approval_revoked",
+] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+
+export type ReviewActionName =
+  | "start_review"
+  | "request_changes"
+  | "reject"
+  | "edit"
+  | "approve"
+  | "revoke_approval";
+
+export interface PlanApproval {
+  id: string;
+  plan_id: string;
+  task_id: string;
+  plan_version: number;
+  content_hash: string;
+  status: "active" | "revoked" | "superseded";
+  approved_by: string | null;
+  approved_by_name: string | null;
+  approved_at: string;
+  limits_snapshot: Record<string, unknown>;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revoked_by_name: string | null;
+  revocation_reason: string | null;
+  superseded_at: string | null;
+}
+
+export interface ReviewEvent {
+  id: string;
+  action: string;
+  plan_id: string | null;
+  plan_version: number | null;
+  actor_name: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PlanVersion extends ResearchPlanSummary {
+  parent_plan_id: string | null;
+  status_changed_at: string;
+  is_latest: boolean;
+  is_approved: boolean;
+}
+
+export interface Eligibility {
+  task_id: string;
+  eligible: boolean;
+  plan_id: string | null;
+  plan_version: number | null;
+  approval_id: string | null;
+  content_hash: string | null;
+  reasons: { code: string; message: string }[];
+  checked_at: string;
+}
+
+export interface PlanReview {
+  plan: ResearchPlan;
+  status_changed_at: string;
+  updated_at: string;
+  task_title: string;
+  task_objective: string;
+  task_status: TaskStatus;
+  task_hints: TaskHints;
+  latest_version: number;
+  allowed_actions: ReviewActionName[];
+  active_approval: PlanApproval | null;
+  eligibility: Eligibility;
+}
+
+export interface FieldChange {
+  field: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface ListDiff {
+  added: string[];
+  removed: string[];
+  changed: { key: string; changes: FieldChange[] }[];
+}
+
+export interface PlanDiff {
+  scalars: FieldChange[];
+  data_fields: ListDiff;
+  suggested_fields: ListDiff;
+  research_questions: ListDiff;
+  subtasks: ListDiff;
+  source_categories: ListDiff;
+  scope: FieldChange[];
+  verification_strategy: FieldChange[];
+  limits: FieldChange[];
+  risks: FieldChange[];
+  identical: boolean;
+}
+
+export type EditableField = Omit<PlanDataField, "user_requested">;
+
+/** A plan as sent from the review editor (server derives requested flags and estimates). */
+export interface PlanEdit {
+  title: string;
+  objective_summary: string;
+  scope: PlanScope;
+  research_questions: ResearchQuestion[];
+  data_fields: EditableField[];
+  suggested_fields: EditableField[];
+  subtasks: PlanSubtask[];
+  source_strategy: { categories: SourceCategory[]; notes: string[] };
+  verification_strategy: VerificationStrategy;
+  limits: PlanLimits;
+  risks: PlanRisks;
 }
