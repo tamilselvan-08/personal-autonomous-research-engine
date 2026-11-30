@@ -59,7 +59,7 @@ from app.schemas.plan import (
     ResearchPlanSummaryOut,
 )
 from app.schemas.task import TaskHints
-from app.services import audit_service, task_service
+from app.services import audit_service, plan_lifecycle_service, task_service
 from app.services.ai_service import AIService
 from app.services.planner_prompt import (
     PROMPT_VERSION,
@@ -517,6 +517,8 @@ def _save(
             "Another plan version was saved at the same time. Try again.",
             code="PLAN_VERSION_CONFLICT",
         ) from exc
+    # Earlier versions become superseded (Phase 4 lifecycle); approval is never inherited.
+    plan_lifecycle_service.supersede_previous(db, task, plan, actor_id=owner_id)
     if task.status is TaskStatus.PLANNING:
         task_service.transition(
             db, task, TaskStatus.AWAITING_APPROVAL, actor_id=owner_id, reason="plan generated"

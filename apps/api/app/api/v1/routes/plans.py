@@ -1,4 +1,4 @@
-"""Research plan endpoints (Phase 3: generation and reading only — no approval, no execution).
+"""Research plan endpoints: generation (Phase 3), review and approval (Phase 4). No execution.
 
 Task-scoped routes live under ``/tasks`` like the rest of the task API (Development
 Prompt 03 named ``/research-tasks``; the existing prefix is kept so there is one task API).
@@ -7,16 +7,32 @@ Prompt 03 named ``/research-tasks``; the existing prefix is kept so there is one
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.ai.router import ModelRouter
 from app.api.deps import AppSettings, CurrentUser, DbSession
 from app.api.v1.routes.ai_providers import AdapterFactoryDep
 from app.core.db import get_session_factory
+from app.core.errors import NotFoundError
+from app.domain.plan_diff import PlanDiff
 from app.schemas.common import ErrorResponse
-from app.schemas.plan import PlanGenerateIn, ResearchPlanOut, ResearchPlanSummaryOut
-from app.services import planner_service
+from app.schemas.plan import (
+    ApprovalOut,
+    ApproveIn,
+    EligibilityOut,
+    PlanGenerateIn,
+    PlanReviewOut,
+    PlanSaveIn,
+    PlanVersionOut,
+    ResearchPlanOut,
+    ResearchPlanSummaryOut,
+    ReviewDecisionIn,
+    ReviewEventOut,
+    RevokeIn,
+)
+from app.services import plan_review_service, planner_service
 from app.services.ai_service import AIService
+from app.services.execution_eligibility import check_execution_eligibility
 
 router = APIRouter(
     tags=["research plans"],
@@ -116,3 +132,127 @@ def regenerate_plan(
     return planner_service.regenerate_plan(
         db, ai, settings, user.id, plan_id, feedback=(data or PlanGenerateIn()).feedback
     )
+
+
+# --- review & approval (Phase 4) ------------------------------------------------------
+
+REVIEW_ERRORS = {
+    409: {"model": ErrorResponse, "description": "Stale version or state, or not allowed now"},
+    422: {"model": ErrorResponse, "description": "Validation failed"},
+}
+
+
+@router.get(
+    "/research-plans/{plan_id}/review",
+    response_model=PlanReviewOut,
+    summary="A plan version with review state, allowed actions, approval and eligibility",
+)
+def get_review(
+    plan_id: uuid.UUID, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> PlanReviewOut:
+    return plan_review_service.get_review(db, settings, user.id, plan_id)
+
+
+@router.put(
+    "/research-plans/{plan_id}/review",
+    response_model=ResearchPlanOut,
+    status_code=status.HTTP_201_CREATED,
+    responses=REVIEW_ERRORS,
+    summary="Save edits to this version as a new immutable version",
+)
+def save_review_edits(
+    plan_id: uuid.UUID, data: PlanSaveIn, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> ResearchPlanOut:
+    return plan_review_service.save_edit(db, settings, user.id, plan_id, data)
+
+
+@router.post(
+    "/research-plans/{plan_id}/review-decision",
+    response_model=ResearchPlanOut,
+    responses=REVIEW_ERRORS,
+    summary="Start review, request changes, or reject this version",
+)
+def review_decision(
+    plan_id: uuid.UUID, data: ReviewDecisionIn, user: CurrentUser, db: DbSession
+) -> ResearchPlanOut:
+    return plan_review_service.decide(db, user.id, plan_id, data)
+
+
+@router.get(
+    "/research-plans/{plan_id}/versions",
+    response_model=list[PlanVersionOut],
+    summary="All versions of this plan's task, newest first",
+)
+def list_versions(plan_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[PlanVersionOut]:
+    return plan_review_service.list_versions(db, user.id, plan_id)
+
+
+@router.get(
+    "/research-plans/{plan_id}/compare",
+    response_model=PlanDiff,
+    summary="Changes from another version (`against`) to this one",
+)
+def compare_versions(
+    plan_id: uuid.UUID,
+    against: Annotated[uuid.UUID, Query(description="The version to compare with")],
+    user: CurrentUser,
+    db: DbSession,
+) -> PlanDiff:
+    return plan_review_service.compare(db, user.id, plan_id, against)
+
+
+@router.post(
+    "/research-plans/{plan_id}/approve",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+    responses=REVIEW_ERRORS,
+    summary="Approve this exact version (does not start research)",
+)
+def approve_plan(
+    plan_id: uuid.UUID, data: ApproveIn, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> ApprovalOut:
+    return plan_review_service.approve(db, settings, user.id, plan_id, data)
+
+
+@router.post(
+    "/research-plans/{plan_id}/revoke-approval",
+    response_model=ApprovalOut,
+    responses=REVIEW_ERRORS,
+    summary="Revoke this version's approval (the record is kept)",
+)
+def revoke_approval(
+    plan_id: uuid.UUID, data: RevokeIn, user: CurrentUser, db: DbSession
+) -> ApprovalOut:
+    return plan_review_service.revoke(db, user.id, plan_id, data)
+
+
+@router.get(
+    "/research-plans/{plan_id}/approval-history",
+    response_model=list[ApprovalOut],
+    summary="Every approval of this plan's task, newest first",
+)
+def approval_history(plan_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[ApprovalOut]:
+    return plan_review_service.approval_history(db, user.id, plan_id)
+
+
+@router.get(
+    "/research-plans/{plan_id}/review-history",
+    response_model=list[ReviewEventOut],
+    summary="Review events of every version of this plan's task, newest first",
+)
+def review_history(plan_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[ReviewEventOut]:
+    return plan_review_service.review_history(db, user.id, plan_id)
+
+
+@router.get(
+    "/tasks/{task_id}/execution-eligibility",
+    response_model=EligibilityOut,
+    summary="Whether a future research run would be allowed (checks only; runs nothing)",
+)
+def execution_eligibility(
+    task_id: uuid.UUID, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> EligibilityOut:
+    result = check_execution_eligibility(db, settings, user.id, task_id)
+    if any(r.code == "TASK_NOT_FOUND" for r in result.reasons):
+        raise NotFoundError("Research task not found.")
+    return result
