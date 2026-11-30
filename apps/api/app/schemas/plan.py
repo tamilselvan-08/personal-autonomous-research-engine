@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.enums import PlanSource, PlanStatus
+from app.models.enums import ApprovalStatus, PlanSource, PlanStatus
 
 SCHEMA_VERSION = 1
 
@@ -174,6 +174,36 @@ class PlanDraft(_Strict):
     risks: RisksAndRecommendations
 
 
+class EditLimits(_Strict):
+    """Limits as set by the user in the review editor (all required)."""
+
+    max_target_entities: int = Field(ge=1, le=100_000)
+    max_subtasks: int = Field(ge=1, le=100)
+    max_search_queries: int = Field(ge=1, le=1000)
+    max_pages_per_entity: int = Field(ge=1, le=1000)
+    max_depth: int = Field(ge=0, le=10)
+    max_execution_minutes: int = Field(ge=1, le=10_080)
+    max_ai_cost_usd: float = Field(ge=0, le=10_000)
+    stop_conditions: list[ShortText] = Field(default_factory=list, max_length=10)
+
+
+class PlanEdit(_Strict):
+    """A plan as edited by the user (Phase 4). Same sections as PlanDraft; limits are final
+    values. Which fields were requested and the estimates are derived by PARE."""
+
+    title: ShortText
+    objective_summary: LongText
+    scope: PlanScope
+    research_questions: list[ResearchQuestion] = Field(min_length=1, max_length=15)
+    data_fields: list[DataField] = Field(min_length=1, max_length=40)
+    suggested_fields: list[DataField] = Field(default_factory=list, max_length=10)
+    subtasks: list[Subtask] = Field(min_length=1, max_length=20)
+    source_strategy: SourceStrategy
+    verification_strategy: VerificationStrategy
+    limits: EditLimits
+    risks: RisksAndRecommendations
+
+
 # --- what PARE stores ---------------------------------------------------------------------
 
 
@@ -291,3 +321,105 @@ class ResearchPlanOut(ResearchPlanSummaryOut):
     generation: PlanGenerationOut
     input_snapshot: dict
     is_latest: bool
+
+
+# --- review & approval (Phase 4) ------------------------------------------------------
+
+
+class PlanSaveIn(BaseModel):
+    """Save an edited plan as a new version. ``base_content_hash`` is the hash of the version
+    the user edited: if it is no longer the latest, the save is rejected (stale edit)."""
+
+    base_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    plan: PlanEdit
+    change_summary: str | None = Field(default=None, max_length=500)
+
+
+class ReviewDecisionIn(BaseModel):
+    action: Literal["start_review", "request_changes", "reject"]
+    # The status the user saw; a mismatch means someone else acted first (409).
+    expected_status: PlanStatus
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class ApproveIn(BaseModel):
+    """What the user saw and confirmed. Both must match the stored version exactly."""
+
+    plan_version: int = Field(ge=1)
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: Literal[True]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class RevokeIn(BaseModel):
+    approval_id: uuid.UUID
+    reason: str | None = Field(default=None, max_length=2000)
+    confirm: Literal[True]
+
+
+class ApprovalOut(BaseModel):
+    id: uuid.UUID
+    plan_id: uuid.UUID
+    task_id: uuid.UUID
+    plan_version: int
+    content_hash: str
+    status: ApprovalStatus
+    approved_by: uuid.UUID | None
+    approved_by_name: str | None
+    approved_at: datetime
+    limits_snapshot: dict
+    revoked_at: datetime | None
+    revoked_by: uuid.UUID | None
+    revoked_by_name: str | None
+    revocation_reason: str | None
+    superseded_at: datetime | None
+
+
+class ReviewEventOut(BaseModel):
+    id: uuid.UUID
+    action: str
+    plan_id: uuid.UUID | None
+    plan_version: int | None
+    actor_name: str | None
+    details: dict
+    created_at: datetime
+
+
+class PlanVersionOut(ResearchPlanSummaryOut):
+    parent_plan_id: uuid.UUID | None
+    status_changed_at: datetime
+    is_latest: bool
+    is_approved: bool
+
+
+class EligibilityReason(BaseModel):
+    code: str
+    message: str
+
+
+class EligibilityOut(BaseModel):
+    """Whether a task could be executed by a future phase. Nothing is executed."""
+
+    task_id: uuid.UUID
+    eligible: bool
+    plan_id: uuid.UUID | None
+    plan_version: int | None
+    approval_id: uuid.UUID | None
+    content_hash: str | None
+    reasons: list[EligibilityReason]
+    checked_at: datetime
+
+
+class PlanReviewOut(BaseModel):
+    plan: ResearchPlanOut
+    status_changed_at: datetime
+    updated_at: datetime
+    task_title: str
+    task_objective: str
+    task_status: str
+    # Requirements the editor must preserve (requested fields, target count, hard limits).
+    task_hints: dict
+    latest_version: int
+    allowed_actions: list[str]
+    active_approval: ApprovalOut | None
+    eligibility: EligibilityOut

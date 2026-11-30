@@ -23,6 +23,7 @@ from app.schemas.plan import (
     FinalLimits,
     LimitSource,
     PlanDraft,
+    PlanEdit,
     ResearchPlanContent,
     ResourceEstimates,
     StoredDataField,
@@ -215,7 +216,9 @@ def _cycle(deps: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
-def structural_problems(draft: PlanDraft, policy: LimitPolicy) -> list[str]:
+def structural_problems(
+    draft: "PlanDraft | PlanEdit", policy: LimitPolicy, *, check_urls: bool = True
+) -> list[str]:
     problems: list[str] = []
     q_ids = [q.question_id for q in draft.research_questions]
     s_ids = [s.subtask_id for s in draft.subtasks]
@@ -263,7 +266,8 @@ def structural_problems(draft: PlanDraft, policy: LimitPolicy) -> list[str]:
             f"{len(queries)} distinct search queries; use at most "
             f"{policy.ceiling_max_search_queries}"
         )
-    problems.extend(find_urls(draft))
+    if check_urls:  # the model must not invent sources; users may name real ones
+        problems.extend(find_urls(draft))
     problems.extend(find_prohibited(draft))
     return problems
 
@@ -672,3 +676,135 @@ def canonical_json(content: ResearchPlanContent) -> str:
 def content_hash(content: ResearchPlanContent) -> str:
     """SHA-256 of the canonical JSON (sorted keys, no whitespace, UTF-8)."""
     return hashlib.sha256(canonical_json(content).encode("utf-8")).hexdigest()
+
+
+# --- user edits (Phase 4): strict, nothing is changed behind the user's back --------------
+
+
+def finalise_edit(
+    edit: PlanEdit,
+    base: ResearchPlanContent,
+    hints: TaskHints,
+    policy: LimitPolicy,
+    prices: ModelPrices | None = None,
+) -> tuple[ResearchPlanContent, ValidationReport]:
+    """Validate a user's edited plan and build the content of the new version.
+
+    Raises PlanValidationError listing every problem; the API returns them as a 422.
+    """
+    problems = structural_problems(edit, policy, check_urls=False)
+
+    queries = [q for s in edit.subtasks for q in s.search_queries]
+    seen: set[str] = set()
+    dup_queries: list[str] = []
+    for q in queries:
+        key = _norm_query(q)
+        if key in seen and q not in dup_queries:
+            dup_queries.append(q)
+        seen.add(key)
+    if dup_queries:
+        problems.append(f"duplicate search queries: {dup_queries}")
+    titles = [_norm_query(s.title) for s in edit.subtasks]
+    if dup_titles := _duplicates(titles):
+        problems.append(f"duplicate subtask titles: {dup_titles}")
+
+    by_name = {f.field_name: f for f in edit.data_fields}
+    for name in hints.required_fields:
+        if name not in by_name:
+            problems.append(
+                f"requested field '{name}' must stay in data_fields "
+                "(it is required by the task's planning hints)"
+            )
+        elif not by_name[name].required:
+            problems.append(f"requested field '{name}' must stay required")
+    if hints.target_count and edit.scope.target_entity_count != hints.target_count:
+        problems.append(
+            f"scope.target_entity_count must stay {hints.target_count} "
+            "(set in the task's planning hints)"
+        )
+
+    lim = edit.limits
+    target = hints.target_count or edit.scope.target_entity_count
+    ceilings = {
+        "max_target_entities": (lim.max_target_entities, policy.ceiling_max_target_entities),
+        "max_subtasks": (lim.max_subtasks, policy.ceiling_max_subtasks),
+        "max_search_queries": (lim.max_search_queries, policy.ceiling_max_search_queries),
+        "max_pages_per_entity": (lim.max_pages_per_entity, policy.ceiling_max_pages_per_entity),
+        "max_depth": (lim.max_depth, policy.ceiling_max_depth),
+        "max_execution_minutes": (lim.max_execution_minutes, policy.ceiling_max_execution_minutes),
+        "max_ai_cost_usd": (lim.max_ai_cost_usd, policy.ceiling_max_ai_cost_usd),
+    }
+    for name, (value, ceiling) in ceilings.items():
+        if value > ceiling:
+            problems.append(f"limits.{name} = {value:g} is above the system maximum of {ceiling:g}")
+    for name, value, hard in (
+        ("max_target_entities", lim.max_target_entities, hints.max_target_entities),
+        ("max_execution_minutes", lim.max_execution_minutes, hints.max_execution_minutes),
+        ("max_ai_cost_usd", lim.max_ai_cost_usd, hints.max_ai_cost_usd),
+    ):
+        if hard is not None and value > hard:
+            problems.append(f"limits.{name} = {value:g} is above the task's hard limit of {hard:g}")
+    if lim.max_subtasks < len(edit.subtasks):
+        problems.append(f"limits.max_subtasks is below the {len(edit.subtasks)} subtasks")
+    if lim.max_search_queries < len(queries):
+        problems.append(f"limits.max_search_queries is below the {len(queries)} queries")
+    if target and lim.max_target_entities < target and hints.max_target_entities is None:
+        problems.append(
+            f"limits.max_target_entities ({lim.max_target_entities}) is below the target "
+            f"count ({target})"
+        )
+    if problems:
+        raise PlanValidationError(problems)
+
+    report = ValidationReport()
+    requested = set(hints.required_fields)
+    fields = [_stored(f, user_requested=f.field_name in requested) for f in edit.data_fields]
+    suggestions = [_stored(f) for f in edit.suggested_fields]
+    verify = list(edit.verification_strategy.fields_requiring_verification)
+    for f in fields:
+        if f.verification_required and f.field_name not in verify:
+            verify.append(f.field_name)
+            report.warnings.append(
+                f"'{f.field_name}' is marked for verification, so it was added to the "
+                "fields to verify."
+            )
+    verification = edit.verification_strategy.model_copy(
+        update={"fields_requiring_verification": verify}
+    )
+    limits = FinalLimits(**lim.model_dump())
+    base_sources = {ls.limit: ls for ls in base.limit_sources}
+    base_values = base.limits.model_dump()
+    sources = []
+    for name in ceilings:
+        value = float(getattr(limits, name))
+        previous = base_sources.get(name)
+        if previous is not None and float(base_values[name]) == value:
+            sources.append(previous)
+        else:
+            sources.append(
+                LimitSource(limit=name, value=value, source="user", note="Set in plan review.")
+            )
+    estimates = estimate_resources(
+        limits,
+        subtask_count=len(edit.subtasks),
+        query_count=len(queries),
+        field_count=len(fields),
+        target=edit.scope.target_entity_count,
+        prices=prices,
+    )
+    content = ResearchPlanContent(
+        title=edit.title,
+        objective_summary=edit.objective_summary,
+        scope=edit.scope,
+        research_questions=edit.research_questions,
+        data_fields=fields,
+        suggested_fields=suggestions,
+        subtasks=edit.subtasks,
+        source_strategy=edit.source_strategy,
+        verification_strategy=verification,
+        limits=limits,
+        limit_sources=sources,
+        estimates=estimates,
+        risks=edit.risks,
+    )
+    return content, report
