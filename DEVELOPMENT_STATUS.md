@@ -1,6 +1,6 @@
 # PARE — Development Status
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-07_
 
 | Phase (PRD §26) | Status |
 |---|---|
@@ -10,6 +10,36 @@ _Last updated: 2026-11-30_
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
 | 5. Search provider integration & source discovery | Not started — next milestone (Development Prompt 05) |
 | 6–7 | Not started |
+
+---
+
+## Authentication UX — password visibility and password reset (2026-12-07)
+
+- **Show/hide password** (eye / eye-off button) on Sign in, Create account and both Reset
+  password fields: a real button with `aria-label`, `aria-pressed`, `aria-controls`; keyboard
+  operable; never submits the form. Sign-in logic unchanged.
+- **Forgot password**: link under the sign-in password → email form (validated) → **Send
+  Reset Link** → the same answer for every email.
+- **Reset password**: link `…/reset-password#token=…` (token in the fragment, removed from
+  the address bar on load) → link checked → New + Confirm password → signed out everywhere →
+  Sign in.
+- **Backend** (migration `0006`, `password_reset_tokens`): 256-bit tokens, only SHA-256 hashes
+  stored, 30-minute expiry (15–30 configurable), single use, older links invalidated on a new
+  request, all links invalidated on reset, `token_version` bumped (all sessions signed out),
+  password rules shared with registration, audit events, rate limits (5 requests per 15 min
+  per IP and per email; 20 link uses per 15 min per IP). The account lookup and email run in a
+  background task so neither the answer nor its timing reveals whether an account exists.
+- **Email**: SMTP via the standard library (`SMTP_*` settings; STARTTLS/SSL/none). Without
+  SMTP, development prints the reset link in the API log; other environments log nothing.
+- **Found and fixed while testing**: Alembic's `fileConfig()` disabled every logger that
+  existed before in-process migrations (tests), which could make log-based test assertions
+  pass without seeing logs; now `disable_existing_loggers=False`. The new tests assert that
+  expected log lines are present before asserting secrets are absent.
+- **Verified**: 15 backend tests (fake SMTP; no email sent), 12 frontend tests, and an
+  end-to-end API run on the local test stack (same answer for known/unknown email, link in
+  the dev log, weak password rejected, reset works once, old password refused, new accepted).
+- **Not verified**: a real SMTP server (no credentials here), and a visual check in the
+  browser (the user's own dev server occupied the web dev slot; not stopped).
 
 ---
 

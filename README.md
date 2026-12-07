@@ -213,6 +213,24 @@ All errors use one envelope: `{"error": {"code", "message", "details", "request_
 ### Security in this release
 
 - Passwords hashed with bcrypt (cost 12); login is rate-limited (10/min per IP and email) and returns the same message for unknown email and wrong password.
+- **Password reset**: single-use links that expire after 30 minutes (15–30, configurable). Only a SHA-256 hash of each token is stored; a new request invalidates older links; resetting signs out every session. "Forgot password" answers the same way, at the same speed, whether or not the account exists, and is rate-limited.
+
+### Password reset and email
+
+Sign-in has **Forgot password?** → enter your email → a reset link is emailed → **Reset password** (new password + confirmation). Password fields have a show/hide (eye) button.
+
+Email is sent over SMTP. Set in `.env` (Docker) or `apps/api/.env` (outside Docker):
+
+| Variable | Example | Notes |
+|---|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` | Empty = no email is sent |
+| `SMTP_PORT` | `587` | `465` with `SMTP_SECURITY=ssl` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | your SMTP login | For Gmail, an *app password* |
+| `SMTP_FROM` | `PARE <you@example.com>` | Sender shown in the email |
+| `SMTP_SECURITY` | `starttls` | `starttls`, `ssl` or `none` |
+| `WEB_BASE_URL` | `http://localhost:3000` | Where reset links point |
+
+Without SMTP and with `ENVIRONMENT=development`, the reset link is printed in the API's log (the **PARE: API** terminal) so you can still reset a local password. In other environments nothing is logged.
 - Sessions are signed JWTs in an **HttpOnly, SameSite=Lax** cookie; the token never reaches JavaScript. Scripts can use `Authorization: Bearer` with the token from `/auth/login`.
 - **CSRF:** state-changing requests that use the cookie must send `X-PARE-CSRF: 1` (cross-origin pages cannot set it without passing CORS), and requests from a non-allowed `Origin` are rejected.
 - Host header allow-list (protects against DNS rebinding), strict CORS to the web origin, security headers and a Content-Security-Policy on the web app.
@@ -247,6 +265,7 @@ All errors use one envelope: `{"error": {"code", "message", "details", "request_
 | Hot reload doesn't pick up changes (dev stack) | Clone inside WSL, or keep `WATCHPACK_POLLING=true` (already set in the dev override). |
 | `exec ... no such file or directory` for scripts in containers | Line endings were converted to CRLF. Run `git config core.autocrlf false` and re-clone; `.gitattributes` keeps LF for container files. |
 | Docker uses too much memory | Create `%UserProfile%\.wslconfig` with `[wsl2]` / `memory=6GB` / `processors=4`, then `wsl --shutdown`. |
+| No password reset email arrives | Set `SMTP_HOST` and the other `SMTP_*` values (see *Password reset and email*), restart the API, and check the API log for "Password reset email not sent". Without SMTP, in development, the link is in the API log. |
 | AI Providers says "API keys can't be saved yet" | `SECRETS_MASTER_KEY` is missing. Run `scripts\setup-env.ps1`, then `docker compose up -d api`. |
 | A provider shows "credential could not be decrypted" | `SECRETS_MASTER_KEY` changed. Restore the old key (or add it to `SECRETS_PREVIOUS_KEYS`), or replace that provider's key. |
 | An OpenAI-compatible server on your PC is unreachable from Docker | Use `http://host.docker.internal:<port>/v1` as the base URL, not `localhost`. |

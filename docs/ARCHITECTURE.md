@@ -38,7 +38,7 @@ Docker*), including against a hosted PostgreSQL such as Supabase.
 | `ai/` | Provider calls and routing | See §4 |
 | `core/` | Config, DB sessions, security (JWT, bcrypt), crypto, errors, logging, middleware, rate limits | No feature logic |
 | `cli.py` | Maintenance: master-key generation, rotation, checks | |
-| `alembic/versions/` | Schema migrations `0001`–`0005` | Up/down tested; model/migration drift tested |
+| `alembic/versions/` | Schema migrations `0001`–`0006` | Up/down tested; model/migration drift tested |
 
 **Request path:** `RequestContextMiddleware` (request id, timing log) → CORS → trusted
 hosts → CSRF origin check → security headers → route. Errors are converted to one JSON
@@ -47,6 +47,10 @@ shape (`{error: {code, message, details, request_id}}`) in `core/errors.py`.
 **Auth:** registration/login issue a JWT in an HttpOnly cookie (`pare_session`); browsers
 must send `X-PARE-CSRF: 1` on state-changing requests. Scripts may use
 `Authorization: Bearer`. Passwords are bcrypt-hashed; login is rate-limited.
+**Password reset** (`services/password_reset_service.py`, `core/email.py`): hashed single-use
+tokens in `password_reset_tokens` (migration `0006`), emailed over SMTP from a background
+task (no account enumeration by answer or timing); a reset bumps `token_version`, signing
+out every session.
 
 **Configuration:** environment variables (or `apps/api/.env` outside Docker), validated by
 `core/config.py` at startup. Secrets: `JWT_SECRET`, `SECRETS_MASTER_KEY`, database URL.
@@ -55,7 +59,7 @@ must send `X-PARE-CSRF: 1` on state-changing requests. Scripts may use
 
 | Area | Tables |
 |---|---|
-| Accounts & work | `users`, `projects`, `research_tasks` (with planning `hints`), `audit_events` |
+| Accounts & work | `users`, `password_reset_tokens`, `projects`, `research_tasks` (with planning `hints`), `audit_events` |
 | Research plans | `research_plans` — immutable versions with a review status (a trigger blocks content changes) |
 | Approvals | `plan_approvals` — one exact version + hash per approval; one active per task; never deleted (revoked/superseded instead) |
 | AI providers | `secrets`, `ai_providers`, `ai_models`, `model_routes`, `ai_routing_policies`, `usage_records` |
