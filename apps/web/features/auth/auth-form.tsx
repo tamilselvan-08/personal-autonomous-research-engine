@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
 import { ApiError, errorMessage } from "@/lib/api-client";
 
@@ -102,9 +102,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
             hint={!isLogin ? "At least 10 characters, mixing letters with numbers or symbols." : undefined}
             required
           >
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete={isLogin ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -113,6 +112,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
               maxLength={128}
             />
           </Field>
+          {isLogin ? (
+            <div className="-mt-2 text-right">
+              <Link href="/forgot-password" className="text-[13px] font-medium text-primary hover:underline">
+                Forgot password?
+              </Link>
+            </div>
+          ) : null}
           {formError ? (
             <p role="alert" className="text-sm text-destructive">
               {formError}

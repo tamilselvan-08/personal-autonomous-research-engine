@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
@@ -57,6 +58,35 @@ export function Field({ id, label, error, hint, required, children }: FieldProps
           {hint}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A password input with a show/hide button inside it, on the right. The button is a real
+ * <button> (keyboard-focusable, Enter/Space toggle it) with an aria-label that says what it
+ * will do, and aria-pressed for its state. It never submits the form.
+ */
+export function PasswordInput({ className, id, ...props }: Omit<React.ComponentProps<"input">, "type">) {
+  const [visible, setVisible] = React.useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type={visible ? "text" : "password"}
+        className={cn(fieldBase, "h-9 py-1 pr-10", className)}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        aria-controls={id}
+        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+      >
+        {visible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+      </button>
     </div>
   );
 }

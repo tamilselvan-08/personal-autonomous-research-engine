@@ -52,6 +52,15 @@ export interface TaskListParams {
 
 export const api = {
   auth: {
+    forgotPassword: (email: string) =>
+      apiRequest<{ message: string }>("/auth/forgot-password", { method: "POST", body: { email } }),
+    validateResetToken: (token: string) =>
+      apiRequest<{ valid: boolean }>("/auth/reset-password/validate", { method: "POST", body: { token } }),
+    resetPassword: (token: string, newPassword: string) =>
+      apiRequest<{ message: string }>("/auth/reset-password", {
+        method: "POST",
+        body: { token, new_password: newPassword },
+      }),
     me: () => apiRequest<User>("/auth/me"),
     login: (email: string, password: string) =>
       apiRequest<LoginResponse>("/auth/login", { method: "POST", body: { email, password } }),
