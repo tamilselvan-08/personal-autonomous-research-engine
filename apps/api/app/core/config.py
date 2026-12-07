@@ -54,6 +54,22 @@ class Settings(BaseSettings):
     allow_registration: bool = True
     login_rate_limit_per_minute: int = Field(default=10, ge=1)
 
+    # --- Password reset & email ---------------------------------------------------------
+    # Where the web app is served: reset links point here.
+    web_base_url: str = "http://localhost:3000"
+    password_reset_token_minutes: int = Field(default=30, ge=15, le=30)
+    # Requests per 15 minutes, per client IP and per email address.
+    password_reset_rate_limit: int = Field(default=5, ge=1)
+    # SMTP for outgoing email. Without SMTP_HOST no email is sent; in development the reset
+    # link is written to the API log instead.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str = "PARE <no-reply@localhost>"
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_timeout_seconds: float = Field(default=10.0, ge=1, le=120)
+
     # --- Credential encryption (AI provider API keys) -------------------------------
     # Key-encryption key (KEK): 32 random bytes, base64/base64url encoded. Kept only in the
     # environment, never in the database. Without it, provider features are unavailable.
