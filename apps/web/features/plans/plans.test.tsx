@@ -114,6 +114,29 @@ describe("PlanPanel — generation", () => {
     expect(screen.getByRole("button", { name: /Generate Research Plan/ })).toBeEnabled();
   });
 
+  it("explains a plan about a different topic and points to the planner model", async () => {
+    fakeApi([], () =>
+      json(
+        {
+          error: {
+            code: "PLAN_TASK_MISMATCH",
+            message: "The planner returned a plan about a different topic than this research task. Nothing was saved.",
+            details: {},
+            request_id: "r2",
+          },
+        },
+        422,
+      ),
+    );
+    const user = userEvent.setup();
+    render(<PlanPanel task={TASK} />, { wrapper });
+    await user.click(await screen.findByRole("button", { name: /Generate Research Plan/ }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("different topic");
+    expect(within(alert).getByRole("link", { name: "Open AI Providers" })).toHaveAttribute("href", "/ai-providers");
+  });
+
   it("does not offer generation for a task that can't be planned", async () => {
     fakeApi();
     render(<PlanPanel task={{ ...TASK, status: "approved" }} />, { wrapper });

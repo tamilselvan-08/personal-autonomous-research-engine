@@ -31,7 +31,10 @@ export const FEEDBACK_MAX = 2000;
 export function GenerationError({ error }: { error: unknown }) {
   const code = error instanceof ApiError ? error.code : null;
   const needsSetup =
-    code === "PLANNER_NOT_CONFIGURED" || code === "PLANNER_PROVIDER_ERROR" || code === "PLANNER_UNAVAILABLE";
+    code === "PLANNER_NOT_CONFIGURED" ||
+    code === "PLANNER_PROVIDER_ERROR" ||
+    code === "PLANNER_UNAVAILABLE" ||
+    code === "PLAN_TASK_MISMATCH";
   return (
     <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-[13px]">
       <p className="font-medium text-destructive">The plan could not be generated.</p>
