@@ -174,7 +174,7 @@ pare/
 ├── docs/AI_PROVIDERS.md           provider architecture, routing, security, key rotation
 ├── docs/RESEARCH_PLANNER.md       planner workflow, plan schema, validation, versioning, API
 ├── docs/PLAN_REVIEW.md            plan lifecycle, editing, comparison, approval, eligibility
-├── tools/stub-llm/                OpenAI-compatible stub server for manual testing without keys
+├── tools/stub-llm/                OpenAI-compatible stub server for manual testing without keys (its planner builds a plan from the task text; not an AI)
 ├── scripts/                       setup-env, start, stop, doctor (PowerShell) + setup-env.sh
 ├── docker-compose.yml             production-like local stack
 ├── docker-compose.dev.yml         hot-reload override

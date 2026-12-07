@@ -105,8 +105,12 @@ the task row locked:
 4. The stored content re-validates and **re-hashes** to the stored hash
    (`PLAN_INTEGRITY_FAILED`).
 5. The plan passes the structural rules (`PLAN_VALIDATION_FAILED`).
-6. The version is `under_review` (`INVALID_PLAN_TRANSITION`).
-7. A `plan_approvals` row is inserted (approver, time, version, hash, limits snapshot); the
+6. The plan is about the task as it is now — the plan-task consistency check of
+   [RESEARCH_PLANNER.md §5](RESEARCH_PLANNER.md#5-validation) (422 `PLAN_TASK_MISMATCH`,
+   with `details.problems`). Plans saved before the check existed can't be approved if
+   they are about another topic.
+7. The version is `under_review` (`INVALID_PLAN_TRANSITION`).
+8. A `plan_approvals` row is inserted (approver, time, version, hash, limits snapshot); the
    plan becomes `approved` and the task `approved`; a review event is recorded.
 
 A database trigger re-checks that the approval's version, hash, task and owner match the
@@ -180,7 +184,8 @@ approvals send version + hash, revocations send the approval id; every state cha
 the task row. Errors: `PLAN_VERSION_STALE`, `PLAN_STATE_CHANGED`,
 `PLAN_CHANGED_SINCE_VIEWED`, `INVALID_PLAN_TRANSITION`, `TASK_NOT_REVIEWABLE`,
 `ALREADY_APPROVED`, `APPROVAL_NOT_ACTIVE`, `APPROVAL_NOT_FOUND`, `PLAN_IN_EXECUTION`,
-`PLAN_VALIDATION_FAILED`, `PLAN_UNCHANGED`, `PLAN_INTEGRITY_FAILED`, `PLAN_COMPARE_MISMATCH`.
+`PLAN_VALIDATION_FAILED`, `PLAN_UNCHANGED`, `PLAN_INTEGRITY_FAILED`, `PLAN_COMPARE_MISMATCH`,
+`PLAN_TASK_MISMATCH`.
 
 ## 9. Database (migration `0005`)
 

@@ -27,8 +27,9 @@ Prompt 03. Related: [ARCHITECTURE.md](ARCHITECTURE.md), [AI_PROVIDERS.md](AI_PRO
    `PLANNER_STALE_AFTER_MINUTES` (default 15, e.g. after a crash) can be planned again.
 4. The planner calls `AIService.complete_structured(role=PLANNER, schema=PlanDraft, …)`,
    which goes through **ModelRouter** (see §3).
-5. The reply is validated (schema + plan rules); invalid replies are sent back to the same
-   model for repair, at most `PLANNER_MAX_REPAIRS` (default 2) times.
+5. The reply is validated (schema + plan rules + **plan-task consistency**, §5); invalid
+   replies are sent back to the same model for repair, at most `PLANNER_MAX_REPAIRS`
+   (default 2) times. A plan about another topic is never saved.
 6. Code finalises the plan deterministically (requested fields, limits, estimates), hashes
    it, and stores it as a new immutable version. The task moves to `awaiting_approval`.
 7. On any failure the task returns to the status it had before, and the API returns a
@@ -44,7 +45,7 @@ earlier ones.
 | Responsibility (Prompt 03 §4) | Where |
 |---|---|
 | ResearchPlannerService | `app/services/planner_service.py` — claim/release the task, call the AI, save versions, read plans, map errors |
-| PlannerPromptBuilder | `app/services/planner_prompt.py` — versioned system prompt (`PROMPT_VERSION = "planner-v1"`), untrusted-input wrapping |
+| PlannerPromptBuilder | `app/services/planner_prompt.py` — versioned system prompt (`PROMPT_VERSION = "planner-v2"`), untrusted-input wrapping |
 | ResearchPlanSchema | `app/schemas/plan.py` — `PlanDraft` (model output), `ResearchPlanContent` (stored), API models |
 | ResearchPlanValidator | `app/domain/research_plan.py` — structural checks, prohibited-technique and URL detection, requested-field preservation, limits, estimates, hashing (pure, no I/O) |
 | ResearchPlanRepository | `app/repositories/plan_repository.py` — owner-scoped queries |
@@ -98,6 +99,23 @@ must not invent sources; and any recommendation of a **prohibited technique**: C
 solving/bypass, paywall bypass, login-wall circumvention, IP/fingerprint evasion (e.g.
 rotating proxies), using someone else's account, ignoring robots.txt or site terms,
 collecting private or leaked data. Negated mentions ("do not bypass paywalls") are allowed.
+
+**Plan-task consistency (repairable, then rejected):** the plan must be about the task it
+was generated for. PARE compares the significant words of the task (title, objective,
+requested fields, scope) with those of the plan's core (title, objective summary, scope,
+questions, fields, subtasks); generic words ("research", "list", "data", …) are ignored and
+plurals are folded. The plan mismatches when it shares none of the title's key words, or
+fewer than `max(2, min(5, 20 % of the task's key words))` of all of them. Tasks with fewer
+than three key words are not judged. A mismatch is listed first in the repair message; if
+it survives the repairs, generation fails with **422 `PLAN_TASK_MISMATCH`** and nothing is
+saved. The check is lexical and deliberately lenient — it stops clearly unrelated plans
+(e.g. a fixed sample plan), not subtle drift.
+
+**Regeneration** always sends the *current* task (title, objective, notes, project, hints)
+and the feedback. The earlier version is included as `previous_plan_version` only if it
+passes the consistency check against the current task; otherwise it is left out and the
+prompt says so, so an unrelated earlier plan can't pull the model off topic. Prompt
+`planner-v2` tells the model that `research_request` decides the topic.
 
 **Fixed by code, always reported as a warning on the plan** (nothing changes silently):
 
@@ -164,6 +182,7 @@ plans return 404.
 | `PLANNER_NOT_CONFIGURED` | 409 | No planner and no default chain |
 | `PLANNER_PROVIDER_ERROR` | 409 | Key rejected, unknown model, out of credit |
 | `PLANNER_REQUEST_REJECTED` | 422 | Context too long, content policy |
+| `PLAN_TASK_MISMATCH` | 422 | Plan still about a different topic after repairs (nothing saved) |
 | `PLAN_INVALID_OUTPUT` | 502 | Output still invalid after repairs (nothing saved) |
 | `PLANNER_UNAVAILABLE` | 503 | All models failed / disabled / retries exhausted |
 | `PLANNER_RATE_LIMITED` | 503 | Rate-limited |
@@ -216,8 +235,11 @@ Automated tests use a scripted model through the real ModelRouter; no network or
 **Manually, without keys:** run `python tools/stub-llm/stub_llm.py`, add an
 *OpenAI-compatible* provider with base URL `http://127.0.0.1:9911/planner/v1` (model any
 name), make it the Planner role's primary model, then generate a plan from a task. The stub
-returns a fixed sample plan (`tools/stub-llm/sample_plan.json`); `/badplan/v1` returns an
-invalid plan to exercise the repair-then-fail path.
+is not an AI: it builds a simple, valid plan **from the task in the request** (title,
+objective, requested fields, target count, feedback — `tools/stub-llm/planner_stub.py`), so
+the plan is always about the task. (Until 2026-12-07 it returned one fixed sample plan about
+Bengaluru AI startups for every task; restart the stub after updating.) `/badplan/v1`
+returns an invalid plan to exercise the repair-then-fail path.
 
 ## 11. Known limitations
 

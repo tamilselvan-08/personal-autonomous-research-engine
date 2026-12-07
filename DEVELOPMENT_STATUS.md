@@ -13,6 +13,32 @@ _Last updated: 2026-12-07_
 
 ---
 
+## Bug fix — research plan about the wrong topic (2026-12-07)
+
+**Symptom:** the task "AI Coding Assistants – Market Research and Feature Comparison 2026"
+received plans titled "Bengaluru AI startups with public funding" — v1, and again v2 after
+regeneration with feedback.
+
+**Root cause:** the request pipeline was correct (right task id, title, objective and
+feedback in the stored `input_snapshot`). Both plans were produced by the **local stub
+provider** (`/planner/v1`), which returned one fixed sample plan for every request, and PARE
+had no check that a plan is about its task, so the unrelated plan was saved. Regeneration
+also showed the unrelated previous plan to the planner, which would anchor a real model.
+
+**Fix:**
+- Plan-task consistency check (`consistency_problems`, `TaskContext` in
+  `app/domain/research_plan.py`), run inside the repair loop before saving; a persistent
+  mismatch returns 422 `PLAN_TASK_MISMATCH` and saves nothing. Approval runs the same check
+  against the current task.
+- Regeneration sends the current task and feedback; the previous version is sent only if it
+  matches the task. Prompt `planner-v2` states that `research_request` decides the topic.
+- The stub builds its plan from the task in the request (`tools/stub-llm/planner_stub.py`);
+  the canned `sample_plan.json` is removed. The Bengaluru plan remains only as a test fixture.
+- UI: the generation error for `PLAN_TASK_MISMATCH` links to AI Providers.
+
+**Existing data:** the two affected plan versions stay (versions are immutable) but can't be
+approved. Restart the stub and regenerate, or use a real planner model.
+
 ## Authentication UX — password visibility and password reset (2026-12-07)
 
 - **Show/hide password** (eye / eye-off button) on Sign in, Create account and both Reset
