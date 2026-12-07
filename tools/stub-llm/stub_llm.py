@@ -11,7 +11,8 @@ Point an "OpenAI-compatible endpoint" provider at one of these base URLs:
     http://127.0.0.1:9911/badkey/v1    401 invalid key (no fallback; provider marked)
     http://127.0.0.1:9911/nomodel/v1   404 model not found
     http://127.0.0.1:9911/noquota/v1   429 insufficient_quota
-    http://127.0.0.1:9911/planner/v1   replies with a valid sample research plan (sample_plan.json)
+    http://127.0.0.1:9911/planner/v1   replies with a simple valid plan built from the task in the
+                                       request (planner_stub.py; not an AI, but always on topic)
     http://127.0.0.1:9911/badplan/v1   replies with JSON that is not a valid plan (repairs fail)
 
 From the Docker stack use host.docker.internal instead of 127.0.0.1 and start the stub with
@@ -22,9 +23,8 @@ import argparse
 import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
-SAMPLE_PLAN = (Path(__file__).parent / "sample_plan.json").read_text(encoding="utf-8")
+from planner_stub import plan_reply
 
 ERRORS = {
     "down": (503, {"error": {"message": "Service temporarily unavailable"}}, {}),
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": {"message": "not found"}})
         wants_json = (body.get("response_format") or {}).get("type") == "json_object"
         if mode == "planner":
-            content = SAMPLE_PLAN
+            content = plan_reply(body.get("messages") or [])
         elif mode == "badplan":
             content = '{"title": "Not a complete plan"}'
         else:
@@ -109,7 +109,9 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def log_message(self, fmt: str, *args: object) -> None:
-        print(f"stub-llm: {self.command} {self.path} -> {args[1] if len(args) > 1 else ''}")
+        print(
+            f"stub-llm: {self.command} {self.path} -> {args[1] if len(args) > 1 else ''}"
+        )
 
 
 def main() -> None:
@@ -117,7 +119,9 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=9911)
     args = parser.parse_args()
-    print(f"Stub LLM listening on http://{args.host}:{args.port} (see module docstring for URLs)")
+    print(
+        f"Stub LLM listening on http://{args.host}:{args.port} (see module docstring for URLs)"
+    )
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 
 
