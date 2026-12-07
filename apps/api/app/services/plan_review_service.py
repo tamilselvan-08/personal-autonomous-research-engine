@@ -28,6 +28,8 @@ from app.domain.plan_diff import PlanDiff, diff_plans
 from app.domain.plan_lifecycle import ACTION_TARGET, ReviewAction
 from app.domain.research_plan import (
     PlanValidationError,
+    TaskContext,
+    consistency_problems,
     content_hash,
     finalise_edit,
     structural_problems,
@@ -499,6 +501,25 @@ def approve(
                 code="PLAN_VALIDATION_FAILED",
                 status_code=422,
                 details={"problems": problems},
+            ),
+        )
+    hints = TaskHints.model_validate(task.hints or {})
+    task_ctx = TaskContext(
+        title=task.title,
+        objective=task.objective,
+        notes=task.description,
+        required_fields=tuple(hints.required_fields),
+        scope_constraints=hints.scope_constraints,
+    )
+    if mismatch := consistency_problems(content, task_ctx):
+        raise _fail(
+            db,
+            AppError(
+                "This plan is about a different topic than the research task, so it can't be "
+                "approved. Regenerate it, or edit the plan to match the task.",
+                code="PLAN_TASK_MISMATCH",
+                status_code=422,
+                details={"problems": mismatch},
             ),
         )
     if plan.status != PlanStatus.UNDER_REVIEW.value:

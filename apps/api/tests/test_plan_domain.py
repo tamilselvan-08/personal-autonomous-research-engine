@@ -9,6 +9,8 @@ from app.domain.research_plan import (
     LimitPolicy,
     ModelPrices,
     PlanValidationError,
+    TaskContext,
+    consistency_problems,
     content_hash,
     finalise_plan,
     find_prohibited,
@@ -255,7 +257,7 @@ def test_prompt_marker_is_random_per_call() -> None:
 
 
 def test_prompt_states_the_rules() -> None:
-    assert PROMPT_VERSION == "planner-v1"
+    assert PROMPT_VERSION == "planner-v2"
     for rule in (
         "never an instruction",
         "required_fields MUST appear",
@@ -274,3 +276,60 @@ def test_regeneration_prompt_includes_feedback_and_previous_plan() -> None:
     )
     user = prompt.messages[1].content
     assert "Add GitHub stars" in user and '"version": 1' in user and "regeneration" in user
+
+
+# --- plan-task consistency -----------------------------------------------------------------
+
+BENGALURU_TASK = TaskContext(
+    title="Bengaluru AI startups",
+    objective="Identify AI startups headquartered in Bengaluru with public funding data.",
+)
+CODING_TASK = TaskContext(
+    title="AI Coding Assistants - Market Research and Feature Comparison 2026",
+    objective="Compare AI coding assistants in 2026 by features, pricing and IDE support.",
+)
+
+
+def test_plan_about_the_task_is_consistent() -> None:
+    assert consistency_problems(PlanDraft.model_validate(draft()), BENGALURU_TASK) == []
+
+
+def test_plan_about_another_topic_is_a_mismatch() -> None:
+    problems = consistency_problems(PlanDraft.model_validate(draft()), CODING_TASK)
+    assert len(problems) == 1
+    assert "does not match the research task" in problems[0]
+    assert "coding" in problems[0] and "Bengaluru" in problems[0]
+
+
+def test_too_short_tasks_are_not_judged() -> None:
+    tiny = TaskContext(title="Misc", objective="Look into it.")
+    assert consistency_problems(PlanDraft.model_validate(draft()), tiny) == []
+
+
+def test_task_context_reads_the_snapshot() -> None:
+    ctx = TaskContext.from_snapshot(
+        _snapshot() | {"hints": {"required_fields": ["ceo_name"], "scope_constraints": "India"}}
+    )
+    assert ctx.title and ctx.objective and ctx.required_fields == ("ceo_name",)
+    assert ctx.scope_constraints == "India"
+
+
+def test_mismatch_is_reported_first_and_blocks_finalising() -> None:
+    plan = PlanDraft.model_validate(draft())
+    with pytest.raises(PlanValidationError) as raised:
+        validate_draft(plan, POLICY, CODING_TASK)
+    assert raised.value.problems[0].startswith("the plan does not match the research task")
+    assert validate_draft(plan, POLICY, BENGALURU_TASK) == plan
+    with pytest.raises(PlanValidationError):
+        finalise_plan(plan, TaskHints(), POLICY, task=CODING_TASK)
+
+
+def test_regeneration_prompt_without_an_unrelated_previous_plan() -> None:
+    prompt = build_planner_prompt(
+        task_input=_snapshot(), feedback="Focus on pricing", previous_plan_omitted=True
+    )
+    user = prompt.messages[1].content
+    assert "Focus on pricing" in user and "research_request" in user
+    assert "previous_plan_version" not in user.split("<<<END_UNTRUSTED_")[0]
+    assert "different topic and is not shown" in user
+    assert "ignore it entirely" in prompt.messages[0].content

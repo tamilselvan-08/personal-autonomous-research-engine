@@ -272,9 +272,17 @@ def structural_problems(
     return problems
 
 
-def validate_draft(draft: PlanDraft, policy: LimitPolicy) -> PlanDraft:
-    """Raise PlanValidationError (repairable) if the draft has structural problems."""
-    if problems := structural_problems(draft, policy):
+def validate_draft(
+    draft: PlanDraft, policy: LimitPolicy, task: "TaskContext | None" = None
+) -> PlanDraft:
+    """Raise PlanValidationError (repairable) if the draft has problems.
+
+    With ``task``, the plan must also be about that task. That problem is listed first so it
+    survives message truncation and is what the model is asked to fix.
+    """
+    problems = consistency_problems(draft, task) if task is not None else []
+    problems += structural_problems(draft, policy)
+    if problems:
         raise PlanValidationError(problems)
     return draft
 
@@ -605,9 +613,13 @@ def finalise_plan(
     hints: TaskHints,
     policy: LimitPolicy,
     prices: ModelPrices | None = None,
+    task: "TaskContext | None" = None,
 ) -> tuple[ResearchPlanContent, ValidationReport]:
-    """Turn a structurally valid draft into stored content. Deterministic."""
-    validate_draft(draft, policy)
+    """Turn a structurally valid draft into stored content. Deterministic.
+
+    ``task`` re-checks plan-task consistency right before saving.
+    """
+    validate_draft(draft, policy, task)
     report = ValidationReport()
     fields, suggestions = _finalise_fields(draft, hints, report)
     subtasks = _dedupe_queries(draft, report)
@@ -808,3 +820,299 @@ def finalise_edit(
         risks=edit.risks,
     )
     return content, report
+
+
+# --- plan ↔ task consistency -----------------------------------------------------------
+#
+# A plan must be about the task it was generated for. This is a deterministic lexical check
+# (no AI call): the plan's core text has to share the task's distinctive terms. It catches a
+# planner that ignores the request (e.g. a test stub returning a canned plan, or a model
+# anchored on an unrelated earlier plan); it is not a judge of plan quality.
+
+_GENERIC_TERMS = frozenset(
+    [
+        "a",
+        "about",
+        "above",
+        "across",
+        "after",
+        "again",
+        "all",
+        "also",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "before",
+        "being",
+        "below",
+        "between",
+        "both",
+        "but",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "doing",
+        "during",
+        "each",
+        "either",
+        "etc",
+        "for",
+        "from",
+        "further",
+        "had",
+        "has",
+        "have",
+        "having",
+        "here",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "just",
+        "like",
+        "make",
+        "many",
+        "may",
+        "more",
+        "most",
+        "must",
+        "my",
+        "no",
+        "nor",
+        "not",
+        "now",
+        "of",
+        "off",
+        "on",
+        "once",
+        "only",
+        "or",
+        "other",
+        "our",
+        "out",
+        "over",
+        "own",
+        "per",
+        "same",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "through",
+        "to",
+        "too",
+        "under",
+        "until",
+        "up",
+        "very",
+        "via",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "whom",
+        "why",
+        "will",
+        "with",
+        "within",
+        "without",
+        "would",
+        "you",
+        "your",
+        "research",
+        "researching",
+        "plan",
+        "plans",
+        "planning",
+        "study",
+        "studies",
+        "analysis",
+        "analyze",
+        "analyse",
+        "information",
+        "info",
+        "data",
+        "detail",
+        "details",
+        "find",
+        "finding",
+        "identify",
+        "identifying",
+        "collect",
+        "collecting",
+        "gather",
+        "gathering",
+        "list",
+        "lists",
+        "listing",
+        "report",
+        "reports",
+        "overview",
+        "review",
+        "summary",
+        "source",
+        "sources",
+        "include",
+        "including",
+        "includes",
+        "provide",
+        "provides",
+        "using",
+        "use",
+        "used",
+        "based",
+        "each",
+        "every",
+        "top",
+        "best",
+        "key",
+        "main",
+        "new",
+        "current",
+        "recent",
+        "latest",
+        "comprehensive",
+        "thorough",
+        "complete",
+        "detailed",
+        "relevant",
+        "important",
+        "specific",
+        "various",
+        "several",
+        "different",
+        "objective",
+        "objectives",
+        "task",
+        "tasks",
+        "goal",
+        "goals",
+        "question",
+        "questions",
+        "field",
+        "fields",
+        "entity",
+        "entities",
+        "item",
+        "items",
+        "result",
+        "results",
+        "value",
+        "values",
+        "number",
+        "count",
+        "target",
+        "total",
+        "verify",
+        "verified",
+        "verification",
+        "official",
+        "public",
+        "available",
+        "information",
+    ]
+)
+_TOKEN = re.compile(r"[a-z0-9]+")
+
+
+def _stem(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def significant_terms(*texts: str | None) -> set[str]:
+    terms: set[str] = set()
+    for text in texts:
+        for token in _TOKEN.findall((text or "").lower().replace("_", " ")):
+            if len(token) < 3 and not token.isdigit():
+                continue
+            if token in _GENERIC_TERMS:
+                continue
+            terms.add(_stem(token))
+    return terms
+
+
+@dataclass(frozen=True)
+class TaskContext:
+    """What the plan must be about (from the research task, never from the model)."""
+
+    title: str
+    objective: str
+    notes: str | None = None
+    required_fields: tuple[str, ...] = ()
+    scope_constraints: str | None = None
+
+    @classmethod
+    def from_snapshot(cls, snapshot: dict[str, Any]) -> "TaskContext":
+        hints = snapshot.get("hints") or {}
+        return cls(
+            title=str(snapshot.get("title") or ""),
+            objective=str(snapshot.get("objective") or ""),
+            notes=snapshot.get("notes"),
+            required_fields=tuple(hints.get("required_fields") or ()),
+            scope_constraints=hints.get("scope_constraints"),
+        )
+
+
+def _plan_core_text(plan: Any) -> list[str]:
+    texts = [plan.title, plan.objective_summary, plan.scope.research_topic]
+    texts.append(plan.scope.target_entity_type)
+    texts += [q.research_question for q in plan.research_questions]
+    texts += [s.title for s in plan.subtasks]
+    texts += [q for s in plan.subtasks for q in s.search_queries]
+    texts += [f.field_name for f in plan.data_fields]
+    return texts
+
+
+def consistency_problems(plan: Any, task: TaskContext) -> list[str]:
+    """Problems if ``plan`` (PlanDraft, PlanEdit or ResearchPlanContent) is not about ``task``."""
+    title_terms = significant_terms(task.title)
+    task_terms = title_terms | significant_terms(
+        task.objective, " ".join(task.required_fields), task.scope_constraints
+    )
+    plan_terms = significant_terms(*_plan_core_text(plan))
+    if len(task_terms) < 3:
+        return []  # too little to compare reliably
+    shared = task_terms & plan_terms
+    needed = max(2, min(5, round(0.2 * len(task_terms))))
+    title_missing = len(title_terms) >= 2 and not (title_terms & plan_terms)
+    if title_missing or len(shared) < needed:
+        expected = ", ".join(sorted(title_terms or task_terms)[:8])
+        return [
+            f"the plan does not match the research task: the task is about '{task.title[:120]}' "
+            f"(key terms: {expected}) but the plan is about '{str(plan.title)[:120]}'. "
+            "Plan exactly the research described in research_request; ignore any unrelated "
+            "earlier plan"
+        ]
+    return []

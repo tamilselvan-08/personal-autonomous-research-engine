@@ -42,6 +42,8 @@ from app.domain import task_state
 from app.domain.research_plan import (
     LimitPolicy,
     ModelPrices,
+    TaskContext,
+    consistency_problems,
     content_hash,
     finalise_plan,
     validate_draft,
@@ -352,6 +354,17 @@ def _map_ai_error(exc: AIRoutingError) -> AppError:
             status_code=422,
             details=details,
         )
+    if exc.error_class is ErrorClass.INVALID_RESPONSE and any(
+        "does not match the research task" in (a.message or "") for a in exc.attempts[-1:]
+    ):
+        return AppError(
+            "The planner returned a plan about a different topic than this research task, "
+            "even after being asked to correct it. Nothing was saved. Check the planner model "
+            "in AI Providers: a test stub or a misconfigured model can return a fixed plan.",
+            code="PLAN_TASK_MISMATCH",
+            status_code=422,
+            details=details,
+        )
     if exc.error_class is ErrorClass.INVALID_RESPONSE:
         return AppError(
             "The planner's reply did not pass validation, even after repair attempts. "
@@ -402,9 +415,19 @@ def generate_plan(
         project_name=task.project.name if task.project else None,
         hints=hints.model_dump(),
     )
-    parent_payload = _previous_plan_for_prompt(parent) if parent is not None else None
+    task_ctx = TaskContext.from_snapshot(snapshot)
+    # An earlier version is shown to the planner only if it is about this task: an unrelated
+    # plan in the prompt would pull the model back to the wrong topic.
+    parent_payload = None
+    if parent is not None and not consistency_problems(
+        ResearchPlanContent.model_validate(parent.content), task_ctx
+    ):
+        parent_payload = _previous_plan_for_prompt(parent)
     prompt = build_planner_prompt(
-        task_input=snapshot, feedback=feedback, previous_plan=parent_payload
+        task_input=snapshot,
+        feedback=feedback,
+        previous_plan=parent_payload,
+        previous_plan_omitted=parent is not None and parent_payload is None,
     )
     try:
         result = ai.complete_structured(
@@ -416,9 +439,11 @@ def generate_plan(
             temperature=0.2,
             timeout_seconds=settings.planner_timeout_seconds,
             max_repairs=settings.planner_max_repairs,
-            validate=lambda draft: validate_draft(draft, policy),
+            validate=lambda draft: validate_draft(draft, policy, task_ctx),
         )
-        content, report = finalise_plan(result.data, hints, policy, _extractor_prices(db, owner_id))
+        content, report = finalise_plan(
+            result.data, hints, policy, _extractor_prices(db, owner_id), task=task_ctx
+        )
         measured = _measured(db, owner_id, result.call_id)
         repairs = sum(
             1 for a in result.attempts if a.error_class == ErrorClass.INVALID_RESPONSE.value

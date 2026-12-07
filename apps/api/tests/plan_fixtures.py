@@ -162,3 +162,17 @@ def draft(**overrides: Any) -> dict[str, Any]:
 
 def draft_json(**overrides: Any) -> str:
     return json.dumps(draft(**overrides))
+
+
+def on_topic_draft_json(title: str, objective: str, **hints: Any) -> str:
+    """A valid draft about the given task, built by the local stub planner (tools/stub-llm)."""
+    import sys
+    from pathlib import Path
+
+    stub_dir = str(Path(__file__).resolve().parents[3] / "tools" / "stub-llm")
+    if stub_dir not in sys.path:
+        sys.path.insert(0, stub_dir)
+    from planner_stub import build_plan
+
+    request = {"title": title, "objective": objective, "hints": hints}
+    return json.dumps(build_plan({"research_request": request}))

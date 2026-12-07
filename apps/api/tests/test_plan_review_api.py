@@ -298,7 +298,7 @@ def test_compare_versions(auth_client, plan) -> None:
 
 def test_compare_rejects_versions_of_different_tasks(auth_client, plan, adapter) -> None:
     other_task = auth_client.post(
-        f"{API}/tasks", json={"title": "Other", "objective": "Another objective text."}
+        f"{API}/tasks", json={"title": "Bengaluru AI startups, second list", "objective": OBJECTIVE}
     ).json()
     other = auth_client.post(f"{API}/tasks/{other_task['id']}/plans/generate").json()
     r = auth_client.get(
@@ -597,3 +597,22 @@ def test_generate_review_edit_approve_revoke(auth_client, plan) -> None:
     )
     assert _eligibility(auth_client, tid)["eligible"] is False
     assert _task_status(auth_client, tid) == "awaiting_approval"
+
+
+def test_a_plan_about_another_topic_cannot_be_approved(auth_client, plan, db_session) -> None:  # type: ignore[no-untyped-def]
+    plan = _start(auth_client, plan)
+    # The stored task is now about something else (e.g. a plan saved before the check existed).
+    db_session.execute(
+        update(ResearchTask)
+        .where(ResearchTask.id == uuid.UUID(plan["task_id"]))
+        .values(
+            title="AI Coding Assistants - Market Research and Feature Comparison 2026",
+            objective="Compare AI coding assistants in 2026 by features, pricing and IDE support.",
+        )
+    )
+    db_session.commit()
+    r = _approve(auth_client, plan)
+    assert r.status_code == 422, r.text
+    error = r.json()["error"]
+    assert error["code"] == "PLAN_TASK_MISMATCH" and error["details"]["problems"]
+    assert _task_status(auth_client, plan["task_id"]) == "awaiting_approval"

@@ -21,7 +21,7 @@ from app.core.db import get_engine, get_session_factory
 from app.models import ResearchTask, TaskStatus
 from app.services.ai_service import AIService
 from tests.ai_helpers import API, ScriptedAdapter, add_provider, perr, set_chain
-from tests.plan_fixtures import draft, draft_json
+from tests.plan_fixtures import draft, draft_json, on_topic_draft_json
 
 OBJECTIVE = "Identify AI startups headquartered in Bengaluru with public funding data."
 
@@ -76,7 +76,7 @@ def test_generate_plan_success(auth_client, planner, adapter) -> None:
     assert plan["version"] == 1 and plan["status"] == "generated" and plan["source"] == "generated"
     assert plan["planner_provider"] == "Planner AI" and plan["planner_model"] == "plan-model"
     assert plan["routing_role"] == "planner"
-    assert plan["prompt_version"] == "planner-v1" and plan["schema_version"] == 1
+    assert plan["prompt_version"] == "planner-v2" and plan["schema_version"] == 1
     assert len(plan["content_hash"]) == 64 and plan["is_latest"] is True
     content = plan["content"]
     names = [f["field_name"] for f in content["data_fields"]]
@@ -390,3 +390,72 @@ def test_feedback_is_validated(auth_client, planner, adapter) -> None:
     task = _task(auth_client)
     r = _generate(auth_client, task["id"], feedback="x" * 2001)
     assert r.status_code == 422 and adapter.calls == []
+
+
+# --- plan-task consistency (the plan must be about this task) -----------------------------
+
+CODING_TITLE = "AI Coding Assistants - Market Research and Feature Comparison 2026"
+CODING_OBJECTIVE = (
+    "Compare AI coding assistants available in 2026 by features, pricing and IDE support."
+)
+
+
+def _coding_task(client) -> dict:  # type: ignore[no-untyped-def]
+    r = client.post(f"{API}/tasks", json={"title": CODING_TITLE, "objective": CODING_OBJECTIVE})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_off_topic_reply_is_repaired_and_the_plan_is_saved_for_this_task(
+    auth_client, planner, adapter
+) -> None:
+    task = _coding_task(auth_client)
+    adapter.script(
+        "plan-model", [draft_json(), on_topic_draft_json(CODING_TITLE, CODING_OBJECTIVE)]
+    )
+    r = _generate(auth_client, task["id"])
+    assert r.status_code == 201, r.text
+    plan = r.json()
+    assert len(adapter.calls) == 2  # the Bengaluru plan was sent back for correction
+    repair = adapter.calls[1][1].messages[-1].content
+    assert "does not match the research task" in repair
+    assert plan["task_id"] == task["id"]
+    assert plan["content"]["title"] == CODING_TITLE
+    assert plan["input_snapshot"]["title"] == CODING_TITLE
+
+
+def test_off_topic_plan_is_rejected_with_a_clear_error(auth_client, planner, adapter) -> None:
+    task = _coding_task(auth_client)
+    adapter.script("plan-model", [draft_json()] * 3)
+    r = _generate(auth_client, task["id"])
+    assert r.status_code == 422, r.text
+    error = r.json()["error"]
+    assert error["code"] == "PLAN_TASK_MISMATCH"
+    assert "different topic" in error["message"] and "Nothing was saved" in error["message"]
+    assert len(adapter.calls) == 3  # first call + 2 repairs, then stop
+    assert auth_client.get(f"{API}/tasks/{task['id']}/plans").json() == []
+    assert _status(auth_client, task["id"]) == "draft"
+
+
+def test_regeneration_uses_the_current_task_and_drops_an_unrelated_previous_plan(
+    auth_client, planner, adapter
+) -> None:
+    task = _task(auth_client)
+    adapter.script(
+        "plan-model", [draft_json(), on_topic_draft_json(CODING_TITLE, CODING_OBJECTIVE)]
+    )
+    v1 = _generate(auth_client, task["id"]).json()
+    # The task is rewritten to a different topic; v1 (Bengaluru) no longer matches it.
+    r = auth_client.patch(
+        f"{API}/tasks/{task['id']}", json={"title": CODING_TITLE, "objective": CODING_OBJECTIVE}
+    )
+    assert r.status_code == 200, r.text
+    r = auth_client.post(
+        f"{API}/research-plans/{v1['id']}/regenerate", json={"feedback": "Focus on pricing"}
+    )
+    assert r.status_code == 201, r.text
+    prompt = adapter.calls[1][1].messages[-1].content
+    assert CODING_TITLE in prompt and CODING_OBJECTIVE in prompt and "Focus on pricing" in prompt
+    assert "previous_plan_version" not in prompt and "Bengaluru" not in prompt
+    v2 = r.json()
+    assert v2["task_id"] == task["id"] and v2["content"]["title"] == CODING_TITLE
