@@ -73,6 +73,7 @@ def _block_provider_network() -> Iterator[None]:
 
 API_ROOT = Path(__file__).resolve().parents[1]
 TABLES = [
+    "password_reset_tokens",
     "usage_records",
     "model_routes",
     "ai_routing_policies",
@@ -124,6 +125,10 @@ def _clean_tables() -> Iterator[None]:
 
     if auth_routes._login_limiter is not None:
         auth_routes._login_limiter.reset()
+    if auth_routes._reset_limiter is not None:
+        auth_routes._reset_limiter.reset()
+    if auth_routes._reset_use_limiter is not None:
+        auth_routes._reset_use_limiter.reset()
     from app.api.v1.routes import ai_providers as ai_routes
 
     if ai_routes._test_limiter is not None:
