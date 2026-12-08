@@ -271,3 +271,68 @@ def test_0005_backfills_superseded_versions(scratch_url: str) -> None:
             ]
     finally:
         engine.dispose()
+
+
+def test_0007_task_runs_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as conn:
+            uid = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash) "
+                    "VALUES (gen_random_uuid(), 'a@example.com', 'A', 'x') RETURNING id"
+                )
+            ).scalar()
+            tid = conn.execute(
+                text(
+                    "INSERT INTO research_tasks (id, owner_id, title, objective, status, "
+                    "schedule_interval_minutes, next_run_at) VALUES (gen_random_uuid(), :u, "
+                    "'T', 'Objective text', 'running', 60, now()) RETURNING id"
+                ),
+                {"u": uid},
+            ).scalar()
+            pid = conn.execute(
+                text(
+                    "INSERT INTO research_plans (id, task_id, owner_id, version, schema_version, "
+                    "status, source, content, content_hash, input_snapshot, validation, "
+                    "planner_provider, planner_model, routing_role, prompt_version, generation) "
+                    "VALUES (gen_random_uuid(), :t, :u, 1, 1, 'approved', 'generated', "
+                    "'{\"title\": \"x\"}', repeat('a', 64), '{}', '{}', 'P', 'm', 'planner', "
+                    "'planner-v2', '{}') RETURNING id"
+                ),
+                {"t": tid, "u": uid},
+            ).scalar()
+            aid = conn.execute(
+                text(
+                    "INSERT INTO plan_approvals (id, plan_id, task_id, owner_id, plan_version, "
+                    "content_hash, status, approved_by, limits_snapshot) VALUES "
+                    "(gen_random_uuid(), :p, :t, :u, 1, repeat('a', 64), 'active', :u, '{}') "
+                    "RETURNING id"
+                ),
+                {"p": pid, "t": tid, "u": uid},
+            ).scalar()
+            conn.execute(
+                text(
+                    "INSERT INTO task_runs (id, owner_id, task_id, plan_id, approval_id, "
+                    "plan_version, content_hash, status, trigger, max_attempts, attempt, "
+                    "lease_owner, lease_expires_at) VALUES (gen_random_uuid(), :u, :t, :p, :a, "
+                    "1, repeat('a', 64), 'running', 'manual', 3, 1, 'w1', now())"
+                ),
+                {"u": uid, "t": tid, "p": pid, "a": aid},
+            )
+
+        command.downgrade(cfg, "0006")
+        with engine.connect() as conn:
+            assert "task_runs" not in inspect(conn).get_table_names()
+            columns = {c["name"] for c in inspect(conn).get_columns("research_tasks")}
+            assert not {"schedule_interval_minutes", "next_run_at"} & columns
+            # Without runs behind it, the task returns to 'approved' (approval kept).
+            assert conn.execute(text("SELECT status FROM research_tasks")).scalar() == "approved"
+            assert conn.execute(text("SELECT status FROM plan_approvals")).scalar() == "active"
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert "task_runs" in inspect(conn).get_table_names()
+    finally:
+        engine.dispose()

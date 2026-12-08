@@ -15,7 +15,8 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.AWAITING_APPROVAL: frozenset({S.PLANNING, S.DRAFT, S.APPROVED}),
     S.APPROVED: frozenset({S.QUEUED, S.AWAITING_APPROVAL}),
     S.QUEUED: frozenset({S.RUNNING, S.CANCELLED}),
-    S.RUNNING: frozenset({S.PAUSED, S.COMPLETED, S.FAILED, S.CANCELLED}),
+    # RUNNING -> QUEUED: a retry, or recovery after the worker was lost (migration 0007).
+    S.RUNNING: frozenset({S.QUEUED, S.PAUSED, S.COMPLETED, S.FAILED, S.CANCELLED}),
     S.PAUSED: frozenset({S.RUNNING, S.CANCELLED}),
     S.COMPLETED: frozenset({S.QUEUED}),
     S.FAILED: frozenset({S.QUEUED}),

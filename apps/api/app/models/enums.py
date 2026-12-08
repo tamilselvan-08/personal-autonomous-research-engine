@@ -93,3 +93,18 @@ class ApprovalStatus(enum.StrEnum):
     ACTIVE = "active"  # the task may become eligible for execution
     REVOKED = "revoked"  # withdrawn by the user
     SUPERSEDED = "superseded"  # a newer plan version replaced the approved one
+
+
+class RunStatus(enum.StrEnum):
+    """State of one task run (``task_runs.status``)."""
+
+    QUEUED = "queued"  # waiting for a worker (new, retrying, or recovered)
+    RUNNING = "running"  # a worker holds the lease
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class RunTrigger(enum.StrEnum):
+    MANUAL = "manual"
+    SCHEDULE = "schedule"

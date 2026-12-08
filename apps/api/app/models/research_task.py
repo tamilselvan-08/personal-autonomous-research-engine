@@ -2,7 +2,18 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,6 +35,14 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_research_tasks_owner_status", "owner_id", "status"),
         Index("ix_research_tasks_owner_updated", "owner_id", "updated_at"),
         CheckConstraint("jsonb_typeof(hints) = 'object'", name="hints"),
+        CheckConstraint(
+            "schedule_interval_minutes IS NULL OR schedule_interval_minutes >= 15",
+            name="schedule_interval",
+        ),
+        CheckConstraint(
+            "(schedule_interval_minutes IS NULL) = (next_run_at IS NULL)",
+            name="schedule_consistent",
+        ),
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
@@ -49,5 +68,8 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Recurring schedule (migration 0007). Stored now; the scheduler is a later phase.
+    schedule_interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project: Mapped[Project | None] = relationship(lazy="joined")

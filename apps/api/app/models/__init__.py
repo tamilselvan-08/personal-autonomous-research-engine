@@ -6,6 +6,7 @@ from app.models.password_reset import PasswordResetToken
 from app.models.project import Project
 from app.models.research_plan import PlanApproval, ResearchPlan
 from app.models.research_task import ResearchTask
+from app.models.task_run import TaskRun
 from app.models.user import User
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "ResearchTask",
     "RoutingPolicy",
     "Secret",
+    "TaskRun",
     "TaskStatus",
     "UsageRecord",
     "User",

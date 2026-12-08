@@ -73,6 +73,7 @@ def _block_provider_network() -> Iterator[None]:
 
 API_ROOT = Path(__file__).resolve().parents[1]
 TABLES = [
+    "task_runs",
     "password_reset_tokens",
     "usage_records",
     "model_routes",
