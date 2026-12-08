@@ -157,7 +157,9 @@ pare/
 │   │   │   ├── repositories/      query building where it is non-trivial (task listing)
 │   │   │   ├── schemas/           Pydantic request/response models
 │   │   │   ├── services/          business logic; route handlers stay thin (ai_service = AI façade)
-│   │   │   ├── cli.py             maintenance commands (master-key generation/rotation/check)
+│   │   │   ├── jobs/              ARQ job functions (execute_run, sweep) and job sending
+│   │   │   ├── worker.py          ARQ worker entry point (arq app.worker.WorkerSettings)
+│   │   │   ├── cli.py             maintenance commands (master keys, run-task)
 │   │   │   └── main.py            application factory
 │   │   ├── alembic/               migrations
 │   │   └── tests/                 pytest suite (real PostgreSQL)
@@ -168,7 +170,8 @@ pare/
 │       ├── hooks/                 shared hooks (auth, debounce)
 │       ├── lib/                   API client, endpoint functions, status metadata, utils
 │       └── types/                 API types mirroring backend schemas
-├── infrastructure/docker/         Dockerfiles for api and web
+├── infrastructure/docker/         Dockerfiles for api and web (the worker uses the api image)
+├── infrastructure/searxng/        SearXNG settings (JSON format enabled) for the bundled container
 ├── docs/PRD.md                    product requirements (source of truth)
 ├── docs/ARCHITECTURE.md           how the system fits together
 ├── docs/AI_PROVIDERS.md           provider architecture, routing, security, key rotation

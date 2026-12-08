@@ -5,8 +5,9 @@ runs the plan (search → read → extract → verify) and delivers results wher
 links to its source. Product spec: `docs/PRD.md`. Current progress: `DEVELOPMENT_STATUS.md`.
 
 **Where things stand:** foundation, AI providers, research planner, and plan review +
-approval are done (`DEVELOPMENT_STATUS.md` phases 1–4). Nothing executes research yet; the
-furthest a task gets is `approved`.
+approval are done (`DEVELOPMENT_STATUS.md` phases 1–4). The execution skeleton exists:
+Redis, SearXNG and an ARQ worker in compose, `task_runs` (migration 0007) and
+`app/services/run_service.py`. The worker's steps are placeholders, so no research runs yet.
 
 ## Stack (as built)
 
@@ -36,7 +37,10 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
 1. **Background jobs: Redis + ARQ.** Long work (search, fetching, extraction, reports)
    runs in ARQ workers, never in API request handlers. Redis is the queue. PostgreSQL stays
    the source of truth for job and execution state, so a lost Redis queue must be
-   recoverable from the database. Add `redis` and `worker` services to compose.
+   recoverable from the database (`run_service.recover_runs` / `runs_needing_enqueue`,
+   called by the worker's `sweep` cron). Retries and attempts live in `task_runs`, not in ARQ
+   (`max_tries = 1`). Job functions are in `app/jobs/`, and the worker entry point is
+   `arq app.worker.WorkerSettings`.
 2. **Search and reading.** Web search uses a self-hosted **SearXNG** container (JSON API;
    a separate, unmodified service because of its AGPL licence). Deep reading uses headless
    **Playwright** (Chromium) to render pages, then **trafilatura** to extract the main
@@ -59,7 +63,7 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    resolve to a captured source of that run, and every link in the report must match a
    captured source URL. Otherwise the report is rejected, never silently fixed or saved.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0007`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0008`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 
