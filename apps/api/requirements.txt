@@ -14,3 +14,6 @@ httpx==0.28.1
 # LLM provider calls (PRD C5). openai is imported directly for its client type.
 litellm==1.111.0
 openai==3.60.0
+# Background jobs: Redis + ARQ (PostgreSQL stays the source of truth).
+arq==0.28.0
+redis==5.3.1

@@ -105,6 +105,19 @@ class Settings(BaseSettings):
     plan_ceiling_max_execution_minutes: int = Field(default=1440, ge=1)
     plan_ceiling_max_ai_cost_usd: float = Field(default=100.0, ge=0)
 
+    # --- Background jobs (Redis + ARQ) and search ----------------------------------------
+    # Redis is only the job queue: PostgreSQL (task_runs) is the source of truth.
+    redis_url: str = "redis://localhost:6379/0"
+    searxng_url: str = "http://localhost:8888"
+    # A running run's worker lease; heartbeats extend it. An expired lease = worker lost.
+    run_lease_seconds: int = Field(default=120, ge=10, le=3600)
+    run_max_attempts: int = Field(default=3, ge=1, le=10)
+    # Re-enqueue a queued run whose job message is older than this (lost Redis job).
+    run_requeue_after_seconds: int = Field(default=300, ge=30, le=86400)
+    run_retry_backoff_seconds: int = Field(default=30, ge=0, le=3600)
+    worker_max_jobs: int = Field(default=4, ge=1, le=64)
+    worker_job_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
+
     public_api_base_url: str = "http://localhost:8000"
     default_timezone: str = "UTC"
 

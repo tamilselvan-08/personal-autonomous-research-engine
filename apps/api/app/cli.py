@@ -3,6 +3,8 @@
     python -m app.cli generate-master-key      # print a new SECRETS_MASTER_KEY value
     python -m app.cli rotate-master-key        # re-wrap all stored keys under the active key
     python -m app.cli check-secrets            # verify every stored key can be decrypted
+    python -m app.cli run-task <task-id>       # queue a run of the task's approved plan
+    python -m app.cli run-task <task-id> --inline   # ...and execute it here (no Redis needed)
 
 Rotation procedure (see README "Credential encryption"):
   1. Move the current key to SECRETS_PREVIOUS_KEYS as "<old id>:<old key>".
@@ -11,7 +13,9 @@ Rotation procedure (see README "Credential encryption"):
   4. Run ``check-secrets``; when it reports 0 on old keys, remove SECRETS_PREVIOUS_KEYS.
 """
 
+import asyncio
 import sys
+import uuid
 from collections import Counter
 
 from sqlalchemy import select
@@ -24,8 +28,9 @@ from app.core.crypto import (
     get_keyring,
 )
 from app.core.db import get_session_factory
-from app.models import Secret
-from app.services import secret_service
+from app.core.errors import AppError
+from app.models import ResearchTask, Secret, TaskRun
+from app.services import run_service, secret_service
 
 
 def _rotate() -> int:
@@ -54,6 +59,50 @@ def _check() -> int:
     return 1 if failures else 0
 
 
+def _run_task(args: list[str]) -> int:
+    """Queue a run of an approved task (as its owner); with --inline, execute it here."""
+    from app.jobs import queue, runs
+
+    if not args:
+        print("Usage: run-task <task-id> [--inline]", file=sys.stderr)
+        return 64
+    try:
+        task_id = uuid.UUID(args[0])
+    except ValueError:
+        print("Error: task id must be a UUID.", file=sys.stderr)
+        return 64
+    settings = get_settings()
+    factory = get_session_factory()
+    with factory() as db:
+        task = db.get(ResearchTask, task_id)
+        if task is None:
+            print("Error: research task not found.", file=sys.stderr)
+            return 1
+        try:
+            run = run_service.create_run(db, settings, task.owner_id, task.id)
+        except AppError as exc:
+            print(f"Error ({exc.code}): {exc}", file=sys.stderr)
+            return 1
+    print(f"Run {run.id} queued for task {task_id}.")
+    if "--inline" in args:
+        ctx = {"settings": settings, "session_factory": factory, "worker_id": runs.new_worker_id()}
+        outcome = asyncio.run(runs.execute_run(ctx, str(run.id)))
+    else:
+        job_id = asyncio.run(queue.send_run_job(settings, run))
+        with factory() as db:
+            queue.record_sent(db, run.id, job_id)
+        outcome = (
+            "enqueued" if job_id else "queued (Redis unavailable; the worker sweeper will send it)"
+        )
+    with factory() as db:
+        final = db.get(TaskRun, run.id)
+        task = db.get(ResearchTask, task_id)
+        run_status = final.status if final is not None else "missing"
+        task_status = task.status.value if task is not None else "missing"
+        print(f"Outcome: {outcome}. Run status: {run_status}; task status: {task_status}.")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     command = argv[0] if argv else ""
     try:
@@ -64,6 +113,8 @@ def main(argv: list[str]) -> int:
             return _rotate()
         if command == "check-secrets":
             return _check()
+        if command == "run-task":
+            return _run_task(argv[1:])
     except (EncryptionNotConfiguredError, DecryptionError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
