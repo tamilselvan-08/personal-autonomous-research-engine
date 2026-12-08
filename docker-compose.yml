@@ -1,4 +1,7 @@
 # PARE local stack. Ports are bound to 127.0.0.1 so the app is not exposed to your network.
+# postgres, redis and searxng publish no ports here (docker-compose.dev.yml publishes them on
+# 127.0.0.1 for development). PostgreSQL is the source of truth for runs; Redis is only the
+# job queue and holds nothing that can't be rebuilt from PostgreSQL.
 #   docker compose up -d --build          # production-like images
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build   # hot reload
 name: pare
@@ -20,6 +23,30 @@ services:
       retries: 20
     mem_limit: 512m
 
+  redis:
+    image: redis:8.8.5-alpine
+    restart: unless-stopped
+    # No persistence: a lost queue is rebuilt from PostgreSQL by the worker's sweeper.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  # Unmodified upstream image, run as a separate service (AGPL-3.0: no linking into PARE).
+  searxng:
+    image: searxng/searxng:2026.12.6-410179429
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env (run scripts/setup-env)}
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./infrastructure/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng_cache:/var/cache/searxng
+    mem_limit: 256m
+
   api:
     build:
       context: .
@@ -27,6 +54,8 @@ services:
     restart: unless-stopped
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
@@ -50,6 +79,8 @@ services:
       PUBLIC_API_BASE_URL: ${PUBLIC_API_URL:-http://localhost:8000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      REDIS_URL: redis://redis:6379/0
+      SEARXNG_URL: http://searxng:8080
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     # Lets an OpenAI-compatible server on your machine (LM Studio, Ollama) be reached at
@@ -58,6 +89,37 @@ services:
       - "host.docker.internal:host-gateway"
     mem_limit: 512m
     stop_grace_period: 20s
+
+  # Background jobs (ARQ). Same image as the API; the API container applies migrations.
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    restart: unless-stopped
+    command: ["arq", "app.worker.WorkerSettings"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+psycopg://pare:${POSTGRES_PASSWORD}@postgres:5432/pare
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (run scripts/setup-env)}
+      SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:-}
+      SECRETS_MASTER_KEY_ID: ${SECRETS_MASTER_KEY_ID:-k1}
+      SECRETS_PREVIOUS_KEYS: ${SECRETS_PREVIOUS_KEYS:-}
+      REDIS_URL: redis://redis:6379/0
+      SEARXNG_URL: http://searxng:8080
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    # The image's HTTP health check is for the API; the worker serves no HTTP.
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+    stop_grace_period: 30s
 
   web:
     build:
@@ -76,3 +138,4 @@ services:
 
 volumes:
   pgdata:
+  searxng_cache:

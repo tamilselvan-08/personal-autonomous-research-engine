@@ -1,0 +1,23 @@
+# SearXNG configuration for PARE (mounted read-only into the unmodified searxng/searxng image).
+# Only the values PARE needs are set; everything else comes from SearXNG's defaults.
+# The secret key is not stored here: the container reads it from SEARXNG_SECRET (.env).
+use_default_settings: true
+
+general:
+  instance_name: "PARE search"
+  enable_metrics: false
+
+server:
+  # Reached only by PARE containers on the compose network (and 127.0.0.1 in development),
+  # so the public-instance bot limiter is off.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  # PARE calls /search?format=json. SearXNG answers 403 for any format not listed here.
+  formats:
+    - html
+    - json

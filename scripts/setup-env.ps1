@@ -26,6 +26,12 @@ if (Test-Path $envFile) {
     } else {
         Write-Host ".env already exists - leaving it unchanged." -ForegroundColor Yellow
     }
+    if ($existing -notmatch '(?m)^SEARXNG_SECRET=\S' -or $existing -match '(?m)^SEARXNG_SECRET=CHANGE_ME') {
+        $existing = $existing -replace '(?m)^SEARXNG_SECRET=.*(\r?\n)?', ''
+        $existing = $existing.TrimEnd() + "`n`n# Added by setup-env: secret for the bundled SearXNG search service.`nSEARXNG_SECRET=$(New-Secret 32)`n"
+        [System.IO.File]::WriteAllText($envFile, ($existing -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
+        Write-Host "Added SEARXNG_SECRET to existing .env." -ForegroundColor Green
+    }
     exit 0
 }
 
@@ -33,6 +39,7 @@ $content = Get-Content $example -Raw
 $content = $content -replace '(?m)^POSTGRES_PASSWORD=.*$', "POSTGRES_PASSWORD=$(New-Secret 24)"
 $content = $content -replace '(?m)^JWT_SECRET=.*$', "JWT_SECRET=$(New-Secret 48)"
 $content = $content -replace '(?m)^SECRETS_MASTER_KEY=.*$', "SECRETS_MASTER_KEY=$(New-Secret 32)"
+$content = $content -replace '(?m)^SEARXNG_SECRET=.*$', "SEARXNG_SECRET=$(New-Secret 32)"
 # Write LF line endings without BOM so Docker Compose parses the file cleanly.
 [System.IO.File]::WriteAllText($envFile, ($content -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
 Write-Host "Created .env with new random secrets." -ForegroundColor Green

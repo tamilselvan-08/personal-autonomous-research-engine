@@ -1,9 +1,18 @@
-# Development override: hot reload for API and web, Postgres reachable on 127.0.0.1:5432.
+# Development override: hot reload for API, worker and web. Postgres, Redis and SearXNG are
+# reachable on 127.0.0.1 only (5432, 6379, 8888 by default).
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 services:
   postgres:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  searxng:
+    ports:
+      - "127.0.0.1:${SEARXNG_PORT:-8888}:8080"
 
   api:
     build:
@@ -12,6 +21,18 @@ services:
     command: >
       sh -c "alembic upgrade head &&
              exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app"
+    environment:
+      LOG_FORMAT: text
+    volumes:
+      - ./apps/api:/app
+    user: root
+
+  worker:
+    build:
+      args:
+        INSTALL_DEV: "true"
+    # Restarts the worker when Python files under app/ change.
+    command: ["arq", "app.worker.WorkerSettings", "--watch", "app"]
     environment:
       LOG_FORMAT: text
     volumes:
