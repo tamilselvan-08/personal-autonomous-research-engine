@@ -21,7 +21,7 @@ from app.services import run_service
 from app.services.run_service import LeaseLostError, utcnow
 from tests.ai_helpers import API
 from tests.conftest import OBJECTIVE
-from tests.run_fakes import FakeFetcher, FakeSearcher
+from tests.run_fakes import FakeAI, FakeFetcher, FakeSearcher
 
 
 def _owner(factory, task_id: str) -> uuid.UUID:  # type: ignore[no-untyped-def]
@@ -68,6 +68,7 @@ def _ctx(factory, settings, worker_id: str = "w1", **extra) -> dict:  # type: ig
         "redis": FakeRedis(),
         "searcher": FakeSearcher(),
         "fetcher": FakeFetcher(),
+        "ai": FakeAI(),
         **extra,
     }
 
@@ -171,7 +172,8 @@ def test_failure_retries_with_backoff_then_fails(approved, factory, settings, mo
     assert retry.status == "queued" and task_status is TaskStatus.QUEUED
     assert retry.attempt == 1 and retry.error_code == "RUN_STEP_FAILED"
     assert "secret detail" not in retry.error_message and "RuntimeError" in retry.error_message
-    assert retry.checkpoint["completed_steps"] == ["search", "fetch"]  # kept for next attempt
+    # Finished steps are kept for the next attempt.
+    assert retry.checkpoint["completed_steps"] == ["search", "fetch", "extract", "format", "verify"]
     assert retry.scheduled_for > utcnow()  # backoff
     assert asyncio.run(runs.execute_run(ctx, str(run.id))) == "skipped"  # not due yet
 
@@ -337,6 +339,7 @@ def test_cli_run_task_inline_executes_the_run(approved, factory, capsys, monkeyp
     def fake_pipeline(ctx: dict) -> None:
         ctx.setdefault("searcher", FakeSearcher())
         ctx.setdefault("fetcher", FakeFetcher())
+        ctx.setdefault("ai", FakeAI())
 
     monkeypatch.setattr(runs, "build_pipeline", fake_pipeline)
 

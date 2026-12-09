@@ -1,6 +1,8 @@
-"""Fake searcher and fetcher for run tests: no network, no browser."""
+"""Fake searcher, fetcher and AI for run tests: no network, no browser, no model."""
 
 from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
 from app.fetch.extract import content_hash
 from app.fetch.fetcher import FetchOutcome
@@ -45,9 +47,11 @@ class FakeFetcher:
         self,
         statuses: dict[str, SourceStatus] | None = None,
         on_fetch: Callable[[str, int], None] | None = None,
+        text_for: Callable[[str], str] = page_text,
     ):
         self.statuses = statuses or {}
         self.on_fetch = on_fetch
+        self.text_for = text_for
         self.calls: list[str] = []
 
     async def fetch(self, url: str) -> FetchOutcome:
@@ -59,7 +63,7 @@ class FakeFetcher:
                 return FetchOutcome(
                     status, url, final_url=url, reason=f"FAKE_{status.value.upper()}"
                 )
-        text = page_text(url)
+        text = self.text_for(url)
         return FetchOutcome(
             SourceStatus.CAPTURED,
             url,
@@ -69,4 +73,23 @@ class FakeFetcher:
             title=f"Title of {url}",
             text=text,
             content_hash=content_hash(text),
+        )
+
+
+class FakeAI:
+    """Stands in for AIService in run tests that don't exercise extraction: the extractor
+    finds nothing, so the report is PARE's own "no findings" report (no AI call)."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def complete_structured(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        schema = kwargs["schema"]
+        return SimpleNamespace(
+            data=schema.model_validate({"claims": []}),
+            call_id=None,
+            provider_name="fake",
+            model_identifier="fake",
+            est_cost_usd=None,
         )

@@ -77,6 +77,7 @@ def test_run_searches_fetches_and_numbers_sources(approved, factory, settings) -
         "unsafe_url": 0,
         "skipped": 0,
         "failed": 0,
+        "claims": {"supported": 0, "unsupported": 0, "extraction_failed": 0},
     }
     assert done.checkpoint["search"]["done_queries"] == PLAIN_QUERIES
 
