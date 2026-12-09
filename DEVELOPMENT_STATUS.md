@@ -8,10 +8,56 @@ _Last updated: 2026-12-09_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); no web UI for runs or reports yet |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports is built |
 | 6–7 | Not started |
 
 ---
+
+## Web UI for runs, schedules and reports (2026-12-10)
+
+### What was built
+- **Task page — Runs card** (`features/runs/run-controls.tsx`), shown above the plan:
+  **Run now** (disabled with a reason while a run is queued or running, or before a plan is
+  approved; `TASK_NOT_ELIGIBLE` reasons and `RUN_ALREADY_ACTIVE` with a link to the active run
+  are shown inline), the latest five runs with links, and the **Schedule** form (every N
+  minutes, at least 15; optional "stop after N runs"), which shows the next run and
+  `runs_completed of max_runs` once set, with Change and Stop (confirmed).
+- **Live run view** `/research/[id]/runs/[runId]` (`features/runs/run-view.tsx`): two columns.
+  - Left: the six steps (done / current / failed / pending), status, connection state,
+    attempt, times, stop reason, plain-language error, and source and claim counts.
+  - Right, in tabs: **Report** (with a Citation Guard note), **Sources** (citation id, title,
+    host link, status and reason; Load more), **Claims** (Verified / Unsupported / All, the
+    quote, its `[Sn]` and the unsupported reason). Clicking any `[Sn]` opens Sources, scrolls
+    to that source and highlights it. **Run again** once the run has finished.
+- **Live status** (`useRunEvents` in `features/runs/hooks.ts`): `EventSource` with
+  credentials on `GET /runs/{id}/events`. Each `run` event is written to the query cache;
+  sources, claims and the report are refetched as the run moves. It reconnects after the
+  server's time limit, falls back to polling every 5 s after three stream errors, and closes
+  on a finished run and on unmount (freeing the server's stream slot).
+- **Safe report renderer** (`features/runs/report-markdown.tsx`): headings, paragraphs,
+  lists, emphasis, inline code, fenced code, rules, **tables** (alignment, ragged rows padded
+  or trimmed, `\|` escapes) and **blockquotes** (nested up to three levels), all as React
+  elements — no `dangerouslySetInnerHTML`. Links only for `http(s)`, opened with
+  `rel="noopener noreferrer nofollow"`. `[Sn]` is a button only when the report cites it.
+
+### Verification performed
+- `npm run typecheck && npm run lint && npm test && npm run build`: all pass, 101 tests
+  (36 new for runs: renderer incl. tables, blockquotes and injection; SSE with a fake
+  `EventSource`; run controls and schedule; the run view). The existing plan-review test that
+  types a whole title got a 20 s timeout: it passed alone but hit the 5 s default under the
+  full parallel suite.
+- In the browser pane (web on :3010, API on :8010 against the local `pare_dev` database, a
+  generated test account): Run now queued a run; the live view connected ("Live") while it
+  was queued; the run was then executed inline with the test fakes (no Redis, SearXNG or
+  worker here) and the page moved to Completed over SSE without a reload; the report
+  rendered; `[S1]` jumped to and highlighted its source; the claims filter worked; a schedule
+  was set (30 min, 2 runs) and stopped through the confirmation dialog (PUT and DELETE 200).
+  No console errors besides the 401 before signing in.
+
+### Not yet verified
+- Watching intermediate steps advance live against a real worker, SearXNG and Redis (the
+  inline run here finished between two polls). The step-by-step updates are covered by the
+  `EventSource` tests.
 
 ## Execution API and recurring schedules (migration 0010, 2026-12-10)
 

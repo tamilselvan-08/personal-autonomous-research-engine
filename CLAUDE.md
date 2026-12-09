@@ -12,7 +12,9 @@ They then extract field values (verbatim-quote checked) and write a report that 
 Citation Guard (migration 0009). The Execution API (`app/api/v1/routes/runs.py`) starts
 runs, reads status, sources, claims and the report, and streams live status over SSE.
 Recurring schedules are queued by the worker's `sweep` (`app/services/schedule_service.py`,
-migration 0010). There is no web UI for runs or reports yet.
+migration 0010). The web app starts runs, sets schedules and shows a live run view
+(`apps/web/features/runs`): SSE step progress, sources, claims and the guarded report with
+clickable `[Sn]` citations, rendered by a small safe Markdown renderer (no raw HTML).
 
 ## Stack (as built)
 
