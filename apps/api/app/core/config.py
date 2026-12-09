@@ -144,6 +144,14 @@ class Settings(BaseSettings):
     report_max_format_attempts: int = Field(default=2, ge=1, le=5)
     ai_step_timeout_seconds: float = Field(default=120.0, ge=10, le=900)
 
+    # Execution API and schedules (migration 0010).
+    run_start_rate_limit_per_minute: int = Field(default=10, ge=1)
+    run_events_poll_seconds: float = Field(default=1.0, ge=0.05, le=30)
+    run_events_heartbeat_seconds: float = Field(default=15.0, ge=1, le=120)
+    run_events_max_seconds: float = Field(default=1800.0, ge=1, le=86400)
+    run_events_max_streams_per_user: int = Field(default=5, ge=1, le=100)
+    schedule_batch_size: int = Field(default=50, ge=1, le=1000)
+
     public_api_base_url: str = "http://localhost:8000"
     default_timezone: str = "UTC"
 

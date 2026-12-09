@@ -54,7 +54,7 @@ from app.fetch.fetcher import FetchOutcome, PageFetcher
 from app.fetch.robots import RobotsCache
 from app.models.enums import ModelRole, SourceStatus
 from app.search.searxng import SearxngClient
-from app.services import report_service, run_service, source_service
+from app.services import report_service, run_service, schedule_service, source_service
 from app.services.ai_service import get_ai_service
 from app.services.extraction_prompt import ExtractionReply, build_extraction_prompt
 from app.services.report_prompt import ReportDraft, build_report_prompt
@@ -614,9 +614,11 @@ async def _fail(
 
 
 async def sweep(ctx: dict[str, Any]) -> dict[str, int]:
-    """Recover runs of lost workers, then (re)send job messages Redis doesn't have."""
+    """Recover runs of lost workers, queue due scheduled runs, then (re)send job messages
+    Redis doesn't have (including the scheduled runs just queued)."""
     settings: Settings = ctx["settings"]
     recovered = await _db(ctx, run_service.recover_runs, settings)
+    scheduled = await _db(ctx, schedule_service.enqueue_due_schedules, settings)
     requests = await _db(ctx, run_service.runs_needing_enqueue, settings)
     sent = 0
     for req in requests:
@@ -625,9 +627,14 @@ async def sweep(ctx: dict[str, Any]) -> dict[str, int]:
         )
         if await _db(ctx, run_service.mark_enqueued, req.run_id, req.job_id):
             sent += 1
-    if recovered.requeued or recovered.failed or sent:
-        logger.info(
-            "sweep",
-            extra={"requeued": recovered.requeued, "failed": recovered.failed, "enqueued": sent},
-        )
-    return {"requeued": recovered.requeued, "failed": recovered.failed, "enqueued": sent}
+    result = {
+        "requeued": recovered.requeued,
+        "failed": recovered.failed,
+        "scheduled": scheduled.queued,
+        "schedule_skipped": scheduled.skipped,
+        "schedule_stopped": scheduled.stopped,
+        "enqueued": sent,
+    }
+    if any(result.values()):
+        logger.info("sweep", extra=result)
+    return result

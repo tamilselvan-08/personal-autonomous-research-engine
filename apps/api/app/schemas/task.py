@@ -141,6 +141,34 @@ class TaskOut(ORMModel):
     updated_at: datetime
     is_editable: bool
     is_deletable: bool
+    # Recurring schedule (read-only here; set with PUT /tasks/{id}/schedule).
+    schedule_interval_minutes: int | None = None
+    next_run_at: datetime | None = None
+    max_runs: int | None = None
+    runs_completed: int = 0
+
+
+SCHEDULE_MIN_MINUTES = 15
+SCHEDULE_MAX_MINUTES = 60 * 24 * 366
+
+
+class ScheduleIn(BaseModel):
+    """Run the task every ``interval_minutes`` (at least 15), optionally ``max_runs`` times."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    interval_minutes: int = Field(ge=SCHEDULE_MIN_MINUTES, le=SCHEDULE_MAX_MINUTES)
+    max_runs: int | None = Field(default=None, ge=1, le=100_000)
+    start_at: datetime | None = Field(
+        default=None, description="First run time; defaults to now + interval."
+    )
+
+    @field_validator("start_at")
+    @classmethod
+    def _aware(cls, v: datetime | None) -> datetime | None:
+        if v is not None and v.tzinfo is None:
+            raise ValueError("start_at must include a timezone")
+        return v
 
 
 class TaskStatusOut(BaseModel):

@@ -39,6 +39,10 @@ def to_out(task: ResearchTask) -> TaskOut:
             "updated_at": task.updated_at,
             "is_editable": task_state.is_editable(task.status),
             "is_deletable": task_state.is_deletable(task.status),
+            "schedule_interval_minutes": task.schedule_interval_minutes,
+            "next_run_at": task.next_run_at,
+            "max_runs": task.max_runs,
+            "runs_completed": task.runs_completed,
         }
     )
 

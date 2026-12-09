@@ -26,6 +26,7 @@ from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.models import ResearchTask, TaskRun, TaskStatus
 from app.models.enums import RunStatus, RunTrigger
+from app.schemas.plan import EligibilityOut
 from app.services import task_service
 from app.services.execution_eligibility import check_execution_eligibility
 
@@ -82,6 +83,28 @@ def _already_active() -> ConflictError:
 # --- creating a run -------------------------------------------------------------------------
 
 
+def eligibility_for_run(db: Session, settings: Settings, task: ResearchTask) -> EligibilityOut:
+    """Execution eligibility as a run sees it: a completed or failed task may run again from
+    its still-active approval, so ``TASK_NOT_APPROVED`` doesn't block it."""
+    eligibility = check_execution_eligibility(db, settings, task.owner_id, task.id)
+    reasons = [
+        r
+        for r in eligibility.reasons
+        if not (r.code == "TASK_NOT_APPROVED" and task.status in RERUNNABLE_TASK_STATUSES)
+    ]
+    ok = not reasons and eligibility.approval_id is not None and eligibility.plan_id is not None
+    return eligibility.model_copy(update={"reasons": reasons, "eligible": ok})
+
+
+def not_eligible_error(eligibility: EligibilityOut) -> AppError:
+    return AppError(
+        "This task can't be run: " + " ".join(r.message for r in eligibility.reasons),
+        code="TASK_NOT_ELIGIBLE",
+        status_code=409,
+        details={"reasons": [r.model_dump() for r in eligibility.reasons]},
+    )
+
+
 def create_run(
     db: Session,
     settings: Settings,
@@ -91,11 +114,15 @@ def create_run(
     trigger: RunTrigger = RunTrigger.MANUAL,
     scheduled_for: datetime | None = None,
     actor_id: uuid.UUID | None = None,
+    commit: bool = True,
 ) -> TaskRun:
-    """Queue a run of the task's approved plan. Commits. Does not touch Redis.
+    """Queue a run of the task's approved plan. Does not touch Redis.
 
     The caller then sends the job message (``app.jobs.queue``); if that fails, the run stays
     ``queued`` and the worker's sweeper sends it later.
+
+    With ``commit=False`` (the scheduler) nothing is committed or rolled back: the caller
+    owns the transaction, including after an error.
     """
     task = db.scalar(
         select(ResearchTask)
@@ -105,24 +132,15 @@ def create_run(
     if task is None:
         raise NotFoundError("Research task not found.")
     if _active_run(db, task.id) is not None:
-        db.rollback()
+        if commit:
+            db.rollback()
         raise _already_active()
 
-    eligibility = check_execution_eligibility(db, settings, owner_id, task_id)
-    reasons = [
-        r
-        for r in eligibility.reasons
-        # A completed or failed task is run again from its still-active approval.
-        if not (r.code == "TASK_NOT_APPROVED" and task.status in RERUNNABLE_TASK_STATUSES)
-    ]
-    if reasons or eligibility.approval_id is None or eligibility.plan_id is None:
-        db.rollback()
-        raise AppError(
-            "This task can't be run: " + " ".join(r.message for r in reasons),
-            code="TASK_NOT_ELIGIBLE",
-            status_code=409,
-            details={"reasons": [r.model_dump() for r in reasons]},
-        )
+    eligibility = eligibility_for_run(db, settings, task)
+    if not eligibility.eligible or eligibility.plan_id is None or eligibility.approval_id is None:
+        if commit:
+            db.rollback()
+        raise not_eligible_error(eligibility)
 
     run = TaskRun(
         owner_id=owner_id,
@@ -142,6 +160,9 @@ def create_run(
     task_service.transition(
         db, task, TaskStatus.QUEUED, actor_id=actor_id, reason=f"run queued ({trigger.value})"
     )
+    if not commit:
+        db.flush()
+        return run
     try:
         db.commit()
     except IntegrityError:
@@ -260,8 +281,15 @@ def complete_run(
     run.error_code = None
     run.error_message = None
     _end_lease(run)
+    _count_scheduled_run(run, task)
     task_service.transition(db, task, TaskStatus.COMPLETED, actor_id=None, reason="run completed")
     db.commit()
+
+
+def _count_scheduled_run(run: TaskRun, task: ResearchTask) -> None:
+    """A scheduled run that ended (completed or failed for good) counts toward max_runs."""
+    if run.trigger == RunTrigger.SCHEDULE.value:
+        task.runs_completed += 1
 
 
 def _requeue_or_fail(
@@ -292,6 +320,7 @@ def _requeue_or_fail(
         return True
     run.status = RunStatus.FAILED.value
     run.finished_at = now
+    _count_scheduled_run(run, task)
     task_service.transition(
         db, task, TaskStatus.FAILED, actor_id=None, reason=f"run failed ({code})"
     )
