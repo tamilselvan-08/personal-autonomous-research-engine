@@ -118,6 +118,23 @@ class Settings(BaseSettings):
     worker_max_jobs: int = Field(default=4, ge=1, le=64)
     worker_job_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
 
+    # --- Search and fetching (migration 0008) -------------------------------------------
+    searxng_timeout_seconds: float = Field(default=15.0, ge=1, le=120)
+    search_results_per_query: int = Field(default=10, ge=1, le=50)
+    # Most sources one run reads (also capped by the plan's entities x pages per entity).
+    run_max_sources: int = Field(default=30, ge=1, le=1000)
+    fetch_timeout_seconds: float = Field(default=20.0, ge=2, le=120)
+    fetch_max_bytes: int = Field(default=5_000_000, ge=10_000, le=50_000_000)
+    fetch_max_text_chars: int = Field(default=200_000, ge=1_000, le=2_000_000)
+    # Minimum seconds between requests to one registrable domain, across all workers
+    # (PRD default 0.5 requests/s). robots.txt Crawl-delay raises it, never lowers it.
+    fetch_domain_interval_seconds: float = Field(default=2.0, ge=0.1, le=600)
+    fetch_allowed_ports: Annotated[list[int], NoDecode] = [80, 443]
+    robots_cache_seconds: int = Field(default=3600, ge=60, le=86400)
+    fetch_user_agent: str = "PAREBot/0.1 (personal research engine)"
+    # Product token matched against robots.txt User-agent lines.
+    robots_product_name: str = "PAREBot"
+
     public_api_base_url: str = "http://localhost:8000"
     default_timezone: str = "UTC"
 
@@ -131,7 +148,7 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("cors_origins", "allowed_hosts", mode="before")
+    @field_validator("cors_origins", "allowed_hosts", "fetch_allowed_ports", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):

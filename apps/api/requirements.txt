@@ -17,3 +17,8 @@ openai==3.60.0
 # Background jobs: Redis + ARQ (PostgreSQL stays the source of truth).
 arq==0.28.0
 redis==5.3.1
+# Reading web pages: headless Chromium, robots.txt, registrable domains, main text.
+playwright==1.65.3
+protego==0.7.0
+tldextract==5.4.0
+trafilatura==2.4.0

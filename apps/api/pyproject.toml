@@ -19,6 +19,10 @@ dependencies = [
     "litellm>=1.111,<2",
     "openai>=3.60,<4",
     "arq>=0.28,<0.29",
+    "playwright>=1.65,<2",
+    "protego>=0.7,<0.8",
+    "tldextract>=5.4,<6",
+    "trafilatura>=2.4,<3",
 ]
 
 [project.optional-dependencies]
