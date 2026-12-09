@@ -43,6 +43,13 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "(schedule_interval_minutes IS NULL) = (next_run_at IS NULL)",
             name="schedule_consistent",
         ),
+        CheckConstraint("max_runs IS NULL OR max_runs >= 1", name="max_runs"),
+        CheckConstraint("runs_completed >= 0", name="runs_completed"),
+        Index(
+            "ix_research_tasks_next_run_at",
+            "next_run_at",
+            postgresql_where=text("next_run_at IS NOT NULL"),
+        ),
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(
@@ -68,8 +75,12 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    # Recurring schedule (migration 0007). Stored now; the scheduler is a later phase.
+    # Recurring schedule (migrations 0007, 0010), run by the worker's sweep
+    # (app.services.schedule_service). runs_completed counts scheduled runs that ended
+    # (completed or failed); the schedule stops when it reaches max_runs.
     schedule_interval_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_runs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    runs_completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     project: Mapped[Project | None] = relationship(lazy="joined")

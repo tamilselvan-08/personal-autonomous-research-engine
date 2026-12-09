@@ -8,6 +8,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 from app.models import Base
@@ -456,5 +457,42 @@ def test_0009_extraction_reports_upgrade_and_downgrade(scratch_url: str) -> None
         assert "captured_sources" in _tables(scratch_url)
         command.upgrade(cfg, "head")
         assert new_tables <= _tables(scratch_url)
+    finally:
+        engine.dispose()
+
+
+def test_0010_run_schedules_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.connect() as conn:
+            columns = {c["name"] for c in inspect(conn).get_columns("research_tasks")}
+            assert {"max_runs", "runs_completed"} <= columns
+            indexes = {i["name"] for i in inspect(conn).get_indexes("research_tasks")}
+            assert "ix_research_tasks_next_run_at" in indexes
+            user = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, password_hash, display_name) VALUES "
+                    "(gen_random_uuid(), 'm@example.com', 'x', 'M') RETURNING id"
+                )
+            ).scalar_one()
+            insert = text(
+                "INSERT INTO research_tasks (id, owner_id, title, objective, max_runs) "
+                "VALUES (gen_random_uuid(), :u, 't', 'objective text', :m)"
+            )
+            conn.execute(insert, {"u": user, "m": 1})
+            with pytest.raises(IntegrityError):
+                conn.execute(insert, {"u": user, "m": 0})
+            conn.rollback()
+
+        command.downgrade(cfg, "0009")
+        with engine.connect() as conn:
+            columns = {c["name"] for c in inspect(conn).get_columns("research_tasks")}
+            assert not {"max_runs", "runs_completed"} & columns
+            assert {"schedule_interval_minutes", "next_run_at"} <= columns  # 0007's stay
+            indexes = {i["name"] for i in inspect(conn).get_indexes("research_tasks")}
+            assert "ix_research_tasks_next_run_at" not in indexes
+        command.upgrade(cfg, "head")
     finally:
         engine.dispose()
