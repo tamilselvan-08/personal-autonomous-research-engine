@@ -8,8 +8,61 @@ _Last updated: 2026-12-09_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction and guarded reports are built (below); no UI or endpoint to start runs or read reports yet |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); no web UI for runs or reports yet |
 | 6–7 | Not started |
+
+---
+
+## Execution API and recurring schedules (migration 0010, 2026-12-10)
+
+**What was built**
+- Migration `0010`:
+  - `research_tasks.max_runs` (≥ 1, optional).
+  - `research_tasks.runs_completed`: counts scheduled runs that ended, completed or failed.
+    Manual runs and retries don't count.
+  - A partial index on `next_run_at`.
+- **Execution API** (`app/api/v1/routes/runs.py`), all owner-scoped (another user's run is
+  404):
+  - `POST /tasks/{id}/runs` returns 202. It queues the run and sends the job. If Redis is down
+    it still returns 202, and the sweeper sends the job later; the send fails fast (no arq
+    retries). It is rate limited per user, and returns 409 `RUN_ALREADY_ACTIVE` or
+    `TASK_NOT_ELIGIBLE`.
+  - Reads: `GET /tasks/{id}/runs`, `GET /runs/{id}`, `GET /runs/{id}/sources` (no page text),
+    `GET /runs/{id}/claims?status=`, `GET /runs/{id}/report` (404 `REPORT_NOT_READY` until a
+    guarded report exists).
+  - The raw checkpoint, lease and worker ids are never returned.
+- **Live status:** `GET /runs/{id}/events` (SSE).
+  - It polls the run row about once a second on short sessions of its own; the request's DB
+    connection is given back before streaming.
+  - It sends a `run` event whenever status, step, attempt or checkpoint changes, plus a ping
+    every 15 s.
+  - It ends on a terminal state, a client disconnect, or after 30 min with a `timeout` event.
+  - At most 5 streams per user (429 `TOO_MANY_STREAMS`). The slot is released in `finally`
+    blocks, both in the generator and in the response, so a disconnect, timeout,
+    cancellation, error, or a body that never started can't leak a slot.
+- **Schedules:**
+  - `PUT /tasks/{id}/schedule` takes `{interval_minutes ≥ 15, max_runs?, start_at?}` and needs
+    a runnable approved plan. `DELETE` clears the schedule. `TaskOut` shows the schedule
+    fields.
+  - The worker's `sweep` order is: recover lost runs → queue due schedules → send job messages.
+    Each due task is handled in its own transaction under `FOR UPDATE SKIP LOCKED`.
+  - Runs never stack: a slot with an active run is skipped. After downtime only one run is
+    queued, and `next_run_at` jumps to the next slot on the grid.
+  - The schedule stops at `max_runs`, or when the task can't run (for example, a revoked
+    approval). Each stop is recorded as an `audit_events` row (`task.schedule_stopped`).
+- New settings: `RUN_START_RATE_LIMIT_PER_MINUTE`, `RUN_EVENTS_POLL_SECONDS`,
+  `RUN_EVENTS_HEARTBEAT_SECONDS`, `RUN_EVENTS_MAX_SECONDS`, `RUN_EVENTS_MAX_STREAMS_PER_USER`,
+  `SCHEDULE_BATCH_SIZE`.
+
+**Verification performed:** `ruff check` and `ruff format --check` are clean. The full API suite ran alone on the local `pare_test` cluster with `PARE_BROWSER_TESTS=1`: 682 passed, 18 skipped (live provider checks). This includes the 0010 upgrade → downgrade → upgrade round trip; the schedule sweeper, including four concurrent sweeps queueing exactly one run; the stream-slot release on timeout, disconnect, early close, cancellation, error and a body that never started; and an SSE test over real HTTP (uvicorn), where the first event arrived while the stream was still open. Web `npm run typecheck` passes with the new optional task fields.
+
+**Not yet verified:** a full live run started from the API needs Redis and SearXNG (no Docker
+on this machine). The tests use a fake job sender and run the worker function directly.
+
+**Known limitations:**
+- There is no API to cancel or pause a run.
+- Schedules are interval-only (no cron expressions or time zones).
+- The SSE stream limit is per API process, not global.
 
 ---
 
