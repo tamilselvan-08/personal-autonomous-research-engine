@@ -243,7 +243,8 @@ describe("PlanReviewScreen", () => {
     expect(body.plan).not.toHaveProperty("estimates");
     expect(body.plan.data_fields[0]).not.toHaveProperty("user_requested");
     await waitFor(() => expect(push).toHaveBeenCalledWith("/research/t1/plans/p3"));
-  });
+    // Types a whole plan title; needs more than the 5 s default when the full suite runs in parallel.
+  }, 20_000);
 
   it("shows validation problems from the server", async () => {
     fakeApi({ review: review("under_review", ["edit"]) }, (_url, init) =>
