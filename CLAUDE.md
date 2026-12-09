@@ -5,9 +5,10 @@ runs the plan (search → read → extract → verify) and delivers results wher
 links to its source. Product spec: `docs/PRD.md`. Current progress: `DEVELOPMENT_STATUS.md`.
 
 **Where things stand:** foundation, AI providers, research planner, and plan review +
-approval are done (`DEVELOPMENT_STATUS.md` phases 1–4). The execution skeleton exists:
-Redis, SearXNG and an ARQ worker in compose, `task_runs` (migration 0007) and
-`app/services/run_service.py`. The worker's steps are placeholders, so no research runs yet.
+approval are done (`DEVELOPMENT_STATUS.md` phases 1–4). Runs execute in an ARQ worker
+(`task_runs`, migration 0007) and gather sources: SearXNG search, then safe page reading
+(`app/search`, `app/fetch`) into `captured_sources` with citation ids (migration 0008).
+Field extraction, verification and reports are not built yet.
 
 ## Stack (as built)
 
@@ -47,15 +48,21 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    text. Fetching must respect robots.txt, per-domain rate limits and an SSRF guard (block
    private and loopback addresses, including redirects and subresources). Never bypass
    CAPTCHAs, paywalls or login walls.
+   Built in `app/search/searxng.py` and `app/fetch/` (`url_safety`, `robots`, `rate_limit`
+   in PostgreSQL, `browser`, `extract`, `fetcher`). Blocked pages are recorded as `blocked`
+   and never retried. Known gap: Chromium resolves DNS again after the guard's check (DNS
+   rebinding); closing it needs an egress proxy.
 3. **User AI keys (BYOK).** Keys are stored encrypted with the existing **AES-256-GCM
    envelope encryption** (`app/core/crypto.py`). Each secret has its own data key, wrapped
    by `SECRETS_MASTER_KEY` and bound to its row and owner. Keys are never logged, returned
    by the API or sent to the browser. Every model call goes through `ModelRouter`/LiteLLM
    with the user's key. The LLM is used for **research planning and report formatting**.
-   *Open decision:* the PRD also uses the LLM to extract field values from pages and to
-   break ties between near-duplicates; the code already has `extractor`, `researcher` and
-   `verifier` roles. Decide this before building extraction, and don't remove those roles
-   until then.
+   **Extraction (decided 2026-12-09): AI + verbatim quote.** The `extractor` role proposes
+   each field value together with a quote from the page. Code keeps the value only if the
+   quote appears word for word in that captured source's `extracted_text` and the value
+   appears in the quote; otherwise the value is stored as unsupported. A value is never
+   kept on the model's word alone. Not built yet; keep the `researcher` and `verifier`
+   roles until near-duplicate tie-breaking is decided.
 4. **Sources and citations.** Every fetched source is saved in PostgreSQL in a
    `captured_sources` table (URL, final URL, fetch time, method, content hash, extracted
    text). Within a research run it gets a stable citation ID: `[S1]`, `[S2]`, … Reports cite
@@ -63,7 +70,7 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    resolve to a captured source of that run, and every link in the report must match a
    captured source URL. Otherwise the report is rejected, never silently fixed or saved.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0008`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0009`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 

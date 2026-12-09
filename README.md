@@ -157,7 +157,9 @@ pare/
 │   │   │   ├── repositories/      query building where it is non-trivial (task listing)
 │   │   │   ├── schemas/           Pydantic request/response models
 │   │   │   ├── services/          business logic; route handlers stay thin (ai_service = AI façade)
-│   │   │   ├── jobs/              ARQ job functions (execute_run, sweep) and job sending
+│   │   │   ├── jobs/              ARQ job functions (execute_run: search → fetch → finish; sweep)
+│   │   │   ├── search/            SearXNG JSON client
+│   │   │   ├── fetch/             safe page reading: SSRF guard, robots.txt, rate limits, Chromium, trafilatura
 │   │   │   ├── worker.py          ARQ worker entry point (arq app.worker.WorkerSettings)
 │   │   │   ├── cli.py             maintenance commands (master keys, run-task)
 │   │   │   └── main.py            application factory
@@ -170,7 +172,7 @@ pare/
 │       ├── hooks/                 shared hooks (auth, debounce)
 │       ├── lib/                   API client, endpoint functions, status metadata, utils
 │       └── types/                 API types mirroring backend schemas
-├── infrastructure/docker/         Dockerfiles for api and web (the worker uses the api image)
+├── infrastructure/docker/         Dockerfiles for api and web (the worker is the api image plus Chromium)
 ├── infrastructure/searxng/        SearXNG settings (JSON format enabled) for the bundled container
 ├── docs/PRD.md                    product requirements (source of truth)
 ├── docs/ARCHITECTURE.md           how the system fits together

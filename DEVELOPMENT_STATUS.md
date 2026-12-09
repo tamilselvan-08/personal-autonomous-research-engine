@@ -1,6 +1,6 @@
 # PARE — Development Status
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-09_
 
 | Phase (PRD §26) | Status |
 |---|---|
@@ -8,8 +8,82 @@ _Last updated: 2026-12-08_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | Not started — next milestone (Development Prompt 05) |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading and captured sources are built (below); no UI or endpoint to start runs yet |
 | 6–7 | Not started |
+
+---
+
+## Search, safe reading and captured sources (migration 0008, 2026-12-09)
+
+**Decision recorded:** field extraction will use the AI `extractor` role, and a value is
+kept only if its quote appears word for word in the captured source's text (CLAUDE.md
+item 3). Extraction itself is not built yet.
+
+**What was built**
+- `app/search/searxng.py`: SearXNG JSON client. Result URLs are normalised (host case,
+  default port, fragment, tracking parameters), kept only if http(s), and de-duplicated.
+  A timeout, non-200 reply or bad JSON fails the step, so the run retries.
+- `app/fetch/`:
+  - `url_safety`: SSRF guard. Only http(s), no credentials, ports 80/443 by default, and
+    every resolved address must be public: no loopback, private, link-local/metadata,
+    CGNAT, multicast or reserved addresses, including IPv6 wrappings of them.
+  - `robots`: robots.txt via protego, cached per origin. 4xx allows all; 5xx, unreachable
+    or an unsafe redirect disallows all. `Crawl-delay` is honoured.
+  - `rate_limit`: per registrable domain (eTLD+1, tldextract's bundled list), shared by
+    all workers through the `domain_rate_limits` table. Default 2 s per domain.
+  - `browser`: Playwright Chromium. Fresh context per page; downloads, service workers,
+    WebSockets, images, media and fonts are blocked. Every request is checked, and redirect
+    targets are checked before the browser follows them. Size and time limits apply.
+  - `extract`: trafilatura main text and title, SHA-256 hash. Login walls, CAPTCHAs and
+    401/403/407/429 pages are recorded as `blocked`, never bypassed.
+- Migration `0008`:
+  - `captured_sources`: one row per URL a run tried, with status and reason. Captured pages
+    get a citation number (`[S1]`, `[S2]`, … in capture order).
+  - Database checks: unique per run (URL, citation number); a citation number, text and
+    hash exist only for captured pages. A trigger makes rows immutable.
+  - `domain_rate_limits` table.
+- `app/jobs/runs.py`: steps `search → fetch → finish`.
+  - Queries come from the approved plan, with its hash re-checked. Per-entity templates
+    like `{company_name} …` wait for a later phase.
+  - The source budget is `min(RUN_MAX_SOURCES, entities × pages per entity)`.
+  - A checkpoint is saved after every query and every URL, so a crash never repeats a fetch
+    or renumbers a citation.
+  - One bad page never fails the run. The plan's time budget stops fetching early.
+- Worker image: a `worker` stage in `api.Dockerfile` installs Chromium (the API image stays
+  without a browser). The compose worker uses it, with `mem_limit: 1g` and `shm_size: 512m`.
+- New settings: `SEARXNG_TIMEOUT_SECONDS`, `SEARCH_RESULTS_PER_QUERY`, `RUN_MAX_SOURCES`,
+  `FETCH_TIMEOUT_SECONDS`, `FETCH_MAX_BYTES`, `FETCH_MAX_TEXT_CHARS`,
+  `FETCH_DOMAIN_INTERVAL_SECONDS`, `FETCH_ALLOWED_PORTS`, `ROBOTS_CACHE_SECONDS`,
+  `FETCH_USER_AGENT`, `ROBOTS_PRODUCT_NAME`.
+
+**Verification performed:** the full backend suite on PostgreSQL 15 gave 574 passed and 18
+skipped (the live AI-provider checks that need real keys). The pinned packages were installed
+in `.venv` and `pip check` reported no conflicts. The new tests cover:
+- the SSRF guard (private, metadata, CGNAT and IPv6-wrapped addresses, ports, schemes,
+  credentials);
+- the SearXNG client (MockTransport);
+- robots.txt rules, caching and failure modes;
+- block detection and trafilatura extraction;
+- browser route decisions, including redirects, iframes and size limits;
+- the per-domain rate limit (concurrent workers serialised);
+- full runs: stable citation ids across a crash, a one-page failure, SearXNG down, the time
+  budget;
+- DB immutability and constraints, and the 0008 migration round trip.
+
+`tests/test_browser_live.py` drove **real headless Chromium** (Playwright 1.65.3) against a
+local server: script-rendered text was read, refused scripts, images and an iframe were never
+requested, an unsafe redirect wasn't followed, and oversized and PDF responses weren't read as
+pages. Compose YAML was parsed and every published port checked to be on 127.0.0.1.
+
+**Not yet verified:** Docker isn't available on this machine, so the worker image (Chromium
+install), a live SearXNG search and reading real internet pages are untested.
+
+**Known limitations:**
+- DNS rebinding: Chromium resolves the host again after the guard's check. Every request is
+  re-checked, but the connection isn't pinned to the checked address; that needs an egress
+  proxy.
+- PDFs and other non-HTML content are recorded as `skipped`.
+- Per-entity query templates aren't searched yet.
 
 ---
 
