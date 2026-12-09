@@ -139,6 +139,11 @@ def _clean_tables() -> Iterator[None]:
 
     if ai_routes._test_limiter is not None:
         ai_routes._test_limiter.reset()
+    from app.api.v1.routes import runs as run_routes
+
+    if run_routes._start_limiter is not None:
+        run_routes._start_limiter.reset()
+    run_routes._streams.clear()
 
 
 @pytest.fixture
@@ -268,3 +273,26 @@ def factory():  # type: ignore[no-untyped-def]
     from app.core.db import get_session_factory
 
     return get_session_factory()
+
+
+@pytest.fixture
+def ai(adapter, settings):  # type: ignore[no-untyped-def]
+    """The real AIService and ModelRouter over ScriptedAdapter (run steps that call the AI)."""
+    from app.ai.router import ModelRouter
+    from app.core.db import get_session_factory
+    from app.services.ai_service import AIService
+
+    return AIService(
+        ModelRouter(get_session_factory(), settings, lambda spec: adapter, sleep=lambda s: None)
+    )
+
+
+@pytest.fixture
+def models(auth_client) -> None:  # type: ignore[no-untyped-def]
+    """Extractor and report-writer models: "extract-model" and "report-model"."""
+    from tests.ai_helpers import add_provider, set_chain
+
+    ext = add_provider(auth_client, "Extractor AI", "extract-model", supports_json=True)
+    set_chain(auth_client, [ext["models"][0]["id"]], role="extractor")
+    rep = add_provider(auth_client, "Writer AI", "report-model", supports_json=True)
+    set_chain(auth_client, [rep["models"][0]["id"]], role="summarizer")

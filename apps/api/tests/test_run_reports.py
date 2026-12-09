@@ -14,14 +14,10 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from app.ai.router import ModelRouter
-from app.core.db import get_session_factory
 from app.domain.citation_guard import check_report
 from app.jobs import runs
 from app.models import ExtractedClaim, Report, SourceExtraction, TaskStatus
 from app.services import report_service, run_service
-from app.services.ai_service import AIService
-from tests.ai_helpers import add_provider, set_chain
 from tests.run_fakes import FakeFetcher, FakeSearcher, page_text
 from tests.test_task_runs import _create, _ctx, _expire_lease, _state
 
@@ -48,21 +44,6 @@ GOOD_S1 = reply(
 )
 GOOD_S2 = reply(claim("ceo_name", "Priya", "Acme raised 10 million dollars"))  # unknown field
 GOOD_REPORT = draft("## Acme\n\n- Total funding: 10 million dollars [S1]\n- Founded: not found")
-
-
-@pytest.fixture
-def ai(adapter, settings):  # type: ignore[no-untyped-def]
-    return AIService(
-        ModelRouter(get_session_factory(), settings, lambda spec: adapter, sleep=lambda s: None)
-    )
-
-
-@pytest.fixture
-def models(auth_client) -> None:  # type: ignore[no-untyped-def]
-    ext = add_provider(auth_client, "Extractor AI", "extract-model", supports_json=True)
-    set_chain(auth_client, [ext["models"][0]["id"]], role="extractor")
-    rep = add_provider(auth_client, "Writer AI", "report-model", supports_json=True)
-    set_chain(auth_client, [rep["models"][0]["id"]], role="summarizer")
 
 
 def _run(factory, settings, approved, ai, **extra):  # type: ignore[no-untyped-def]
