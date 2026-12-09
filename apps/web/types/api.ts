@@ -65,6 +65,11 @@ export interface ResearchTask {
   updated_at: string;
   is_editable: boolean;
   is_deletable: boolean;
+  /** Recurring schedule (migration 0010); set with PUT /tasks/{id}/schedule. */
+  schedule_interval_minutes?: number | null;
+  next_run_at?: string | null;
+  max_runs?: number | null;
+  runs_completed?: number;
 }
 
 export interface TaskStats {

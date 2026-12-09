@@ -4,6 +4,7 @@ Best effort by design: if Redis is unreachable the run simply stays ``queued`` i
 and the worker's sweeper sends the message later. Never fails the caller's request.
 """
 
+import dataclasses
 import logging
 import uuid
 
@@ -21,8 +22,12 @@ logger = logging.getLogger("pare.queue")
 async def send_run_job(settings: Settings, run: TaskRun) -> str | None:
     """Enqueue ``execute_run`` for the run's current attempt. Returns the job id, or None."""
     job_id = run_service.job_id_for(run)
+    # Fail fast: an API request must not wait on arq's default connection retries.
+    redis = dataclasses.replace(
+        RedisSettings.from_dsn(settings.redis_url), conn_timeout=2, conn_retries=0
+    )
     try:
-        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        pool = await create_pool(redis)
     except Exception:
         logger.warning("redis unavailable; the sweeper will enqueue run %s", run.id)
         return None
