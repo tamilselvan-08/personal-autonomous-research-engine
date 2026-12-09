@@ -95,6 +95,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/api.Dockerfile
+      target: worker  # adds headless Chromium (Playwright) for reading pages
     restart: unless-stopped
     command: ["arq", "app.worker.WorkerSettings"]
     depends_on:
@@ -118,7 +119,9 @@ services:
     # The image's HTTP health check is for the API; the worker serves no HTTP.
     healthcheck:
       disable: true
-    mem_limit: 384m
+    # Headless Chromium needs memory and a larger /dev/shm.
+    mem_limit: 1g
+    shm_size: 512m
     stop_grace_period: 30s
 
   web:

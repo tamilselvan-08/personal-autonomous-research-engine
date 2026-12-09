@@ -14,68 +14,14 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
-from app.ai.router import ModelRouter
-from app.api.v1.routes.plans import get_ai_service
-from app.core.config import get_settings
-from app.core.db import get_session_factory
 from app.core.errors import AppError
 from app.jobs import runs
 from app.models import ResearchTask, TaskRun, TaskStatus
 from app.services import run_service
-from app.services.ai_service import AIService
 from app.services.run_service import LeaseLostError, utcnow
-from tests.ai_helpers import API, ScriptedAdapter, add_provider, set_chain
-from tests.plan_fixtures import draft_json
-
-OBJECTIVE = "Identify AI startups headquartered in Bengaluru with public funding data."
-
-
-@pytest.fixture
-def adapter(app) -> ScriptedAdapter:  # type: ignore[no-untyped-def]
-    scripted = ScriptedAdapter()
-    app.dependency_overrides[get_ai_service] = lambda: AIService(
-        ModelRouter(
-            get_session_factory(), get_settings(), lambda spec: scripted, sleep=lambda s: None
-        )
-    )
-    yield scripted
-    app.dependency_overrides.pop(get_ai_service, None)
-
-
-def _approved_task(client, adapter) -> dict:  # type: ignore[no-untyped-def]
-    p = add_provider(client, "Planner AI", "plan-model", supports_json=True)
-    set_chain(client, [p["models"][0]["id"]], role="planner")
-    task = client.post(
-        f"{API}/tasks",
-        json={"title": "Bengaluru AI startups", "objective": OBJECTIVE},
-    ).json()
-    adapter.script("plan-model", [draft_json()] * 3)
-    plan = client.post(f"{API}/tasks/{task['id']}/plans/generate").json()
-    plan = client.post(
-        f"{API}/research-plans/{plan['id']}/review-decision",
-        json={"action": "start_review", "expected_status": "generated"},
-    ).json()
-    approval = client.post(
-        f"{API}/research-plans/{plan['id']}/approve",
-        json={"plan_version": 1, "content_hash": plan["content_hash"], "confirm": True},
-    )
-    assert approval.status_code == 201, approval.text
-    return {"task": task, "plan": plan, "approval": approval.json()}
-
-
-@pytest.fixture
-def approved(auth_client, adapter) -> dict:  # type: ignore[no-untyped-def]
-    return _approved_task(auth_client, adapter)
-
-
-@pytest.fixture
-def settings():  # type: ignore[no-untyped-def]
-    return get_settings()
-
-
-@pytest.fixture
-def factory():  # type: ignore[no-untyped-def]
-    return get_session_factory()
+from tests.ai_helpers import API
+from tests.conftest import OBJECTIVE
+from tests.run_fakes import FakeFetcher, FakeSearcher
 
 
 def _owner(factory, task_id: str) -> uuid.UUID:  # type: ignore[no-untyped-def]
@@ -120,6 +66,8 @@ def _ctx(factory, settings, worker_id: str = "w1", **extra) -> dict:  # type: ig
         "session_factory": factory,
         "worker_id": worker_id,
         "redis": FakeRedis(),
+        "searcher": FakeSearcher(),
+        "fetcher": FakeFetcher(),
         **extra,
     }
 
@@ -184,13 +132,8 @@ def test_revoking_approval_is_blocked_while_a_run_is_queued(
 
 def test_execute_run_checkpoints_each_step_and_completes(approved, factory, settings) -> None:
     run = _create(factory, settings, approved)
-    seen: list[str] = []
-
-    async def hook(step: str, checkpoint: dict) -> None:
-        seen.append(step)
-
-    outcome = asyncio.run(runs.execute_run(_ctx(factory, settings, step_hook=hook), str(run.id)))
-    assert outcome == "completed" and seen == list(runs.STEPS)
+    outcome = asyncio.run(runs.execute_run(_ctx(factory, settings), str(run.id)))
+    assert outcome == "completed"
     run, task_status = _state(factory, run.id)
     assert run.status == "completed" and task_status is TaskStatus.COMPLETED
     assert run.attempt == 1 and run.lease_owner is None and run.finished_at is not None
@@ -213,22 +156,22 @@ def test_a_completed_task_can_run_again(approved, factory, settings) -> None:
     assert second.id != first.id and _state(factory, second.id)[1] is TaskStatus.QUEUED
 
 
-def test_failure_retries_with_backoff_then_fails(approved, factory, settings) -> None:
+def test_failure_retries_with_backoff_then_fails(approved, factory, settings, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     run = _create(factory, settings, approved)
-    calls: list[str] = []
 
-    async def hook(step: str, checkpoint: dict) -> None:
-        calls.append(step)
-        if step == "finish":
-            raise RuntimeError("secret detail that must not be stored")
+    # The finish step fails every time; search and fetch finish on the first attempt.
+    async def broken_finish(ctx, plan, checkpoint, save, lost):  # type: ignore[no-untyped-def]
+        raise RuntimeError("secret detail that must not be stored")
 
-    ctx = _ctx(factory, settings, step_hook=hook)
+    searcher = FakeSearcher()
+    ctx = _ctx(factory, settings, searcher=searcher)
+    monkeypatch.setitem(runs.STEP_HANDLERS, "finish", broken_finish)
     assert asyncio.run(runs.execute_run(ctx, str(run.id))) == "retrying"
     retry, task_status = _state(factory, run.id)
     assert retry.status == "queued" and task_status is TaskStatus.QUEUED
     assert retry.attempt == 1 and retry.error_code == "RUN_STEP_FAILED"
     assert "secret detail" not in retry.error_message and "RuntimeError" in retry.error_message
-    assert retry.checkpoint["completed_steps"] == ["prepare"]  # kept for the next attempt
+    assert retry.checkpoint["completed_steps"] == ["search", "fetch"]  # kept for next attempt
     assert retry.scheduled_for > utcnow()  # backoff
     assert asyncio.run(runs.execute_run(ctx, str(run.id))) == "skipped"  # not due yet
 
@@ -241,7 +184,7 @@ def test_failure_retries_with_backoff_then_fails(approved, factory, settings) ->
     final, task_status = _state(factory, run.id)
     assert final.status == "failed" and task_status is TaskStatus.FAILED
     assert final.attempt == settings.run_max_attempts and final.finished_at is not None
-    assert calls.count("prepare") == 1  # resumed from the checkpoint, never redone
+    assert len(searcher.calls) == 2  # resumed from the checkpoint, never searched again
 
 
 # --- recovery -----------------------------------------------------------------------------------
@@ -256,7 +199,7 @@ def test_crashed_worker_run_is_recovered_and_resumes_from_its_checkpoint(
         assert run_service.claim_run(db, settings, run.id, "dead-worker", now) is not None
     with factory() as db:
         run_service.save_checkpoint(
-            db, settings, run.id, "dead-worker", "prepare", {"completed_steps": ["prepare"]}, now
+            db, settings, run.id, "dead-worker", "search", {"completed_steps": ["search"]}, now
         )
     # The worker dies: no more heartbeats, and the lease runs out.
     _expire_lease(factory, run.id)
@@ -266,16 +209,12 @@ def test_crashed_worker_run_is_recovered_and_resumes_from_its_checkpoint(
     recovered, task_status = _state(factory, run.id)
     assert recovered.status == "queued" and task_status is TaskStatus.QUEUED
     assert recovered.error_code == "WORKER_LOST" and recovered.lease_owner is None
-    assert recovered.attempt == 1 and recovered.checkpoint == {"completed_steps": ["prepare"]}
+    assert recovered.attempt == 1 and recovered.checkpoint == {"completed_steps": ["search"]}
 
-    seen: list[str] = []
-
-    async def hook(step: str, checkpoint: dict) -> None:
-        seen.append(step)
-
-    ctx = _ctx(factory, settings, worker_id="w2", step_hook=hook)
+    searcher = FakeSearcher()
+    ctx = _ctx(factory, settings, worker_id="w2", searcher=searcher)
     assert asyncio.run(runs.execute_run(ctx, str(run.id))) == "completed"
-    assert seen == ["finish"]  # "prepare" finished before the crash
+    assert searcher.calls == []  # "search" finished before the crash
     done, task_status = _state(factory, run.id)
     assert done.attempt == 2 and task_status is TaskStatus.COMPLETED
     assert done.error_code is None
@@ -392,8 +331,14 @@ def test_database_rejects_runs_that_do_not_match_the_approval(approved, factory,
 # --- CLI ----------------------------------------------------------------------------------------
 
 
-def test_cli_run_task_inline_executes_the_run(approved, factory, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_cli_run_task_inline_executes_the_run(approved, factory, capsys, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     from app import cli
+
+    def fake_pipeline(ctx: dict) -> None:
+        ctx.setdefault("searcher", FakeSearcher())
+        ctx.setdefault("fetcher", FakeFetcher())
+
+    monkeypatch.setattr(runs, "build_pipeline", fake_pipeline)
 
     assert cli.main(["run-task", approved["task"]["id"], "--inline"]) == 0
     out = capsys.readouterr().out

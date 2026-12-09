@@ -199,7 +199,7 @@ def claim_run(
     return run
 
 
-def _owned_running(db: Session, run_id: uuid.UUID, worker_id: str, now: datetime) -> TaskRun:
+def lock_owned_run(db: Session, run_id: uuid.UUID, worker_id: str, now: datetime) -> TaskRun:
     run = db.scalar(select(TaskRun).where(TaskRun.id == run_id).with_for_update())
     if (
         run is None
@@ -218,7 +218,7 @@ def heartbeat(
 ) -> None:
     """Extend the lease. Raises LeaseLostError if this worker no longer owns the run."""
     now = now or utcnow()
-    run = _owned_running(db, run_id, worker_id, now)
+    run = lock_owned_run(db, run_id, worker_id, now)
     run.heartbeat_at = now
     run.lease_expires_at = now + timedelta(seconds=settings.run_lease_seconds)
     db.commit()
@@ -235,7 +235,7 @@ def save_checkpoint(
 ) -> None:
     """Store resumable progress (and extend the lease). Commits."""
     now = now or utcnow()
-    run = _owned_running(db, run_id, worker_id, now)
+    run = lock_owned_run(db, run_id, worker_id, now)
     run.current_step = step
     run.checkpoint = checkpoint
     run.checkpoint_at = now
@@ -253,7 +253,7 @@ def complete_run(
     db: Session, run_id: uuid.UUID, worker_id: str, now: datetime | None = None
 ) -> None:
     now = now or utcnow()
-    run = _owned_running(db, run_id, worker_id, now)
+    run = lock_owned_run(db, run_id, worker_id, now)
     task = _lock_task(db, run.task_id)
     run.status = RunStatus.COMPLETED.value
     run.finished_at = now
@@ -311,7 +311,7 @@ def fail_run(
 ) -> bool:
     """Record a failed attempt. Retries (with backoff) while attempts remain. Commits."""
     now = now or utcnow()
-    run = _owned_running(db, run_id, worker_id, now)
+    run = lock_owned_run(db, run_id, worker_id, now)
     task = _lock_task(db, run.task_id)
     requeued = _requeue_or_fail(
         db, settings, run, task, code=code, message=message, retryable=retryable, now=now

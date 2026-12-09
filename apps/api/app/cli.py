@@ -86,7 +86,14 @@ def _run_task(args: list[str]) -> int:
     print(f"Run {run.id} queued for task {task_id}.")
     if "--inline" in args:
         ctx = {"settings": settings, "session_factory": factory, "worker_id": runs.new_worker_id()}
-        outcome = asyncio.run(runs.execute_run(ctx, str(run.id)))
+
+        async def _inline() -> str:
+            try:
+                return await runs.execute_run(ctx, str(run.id))
+            finally:
+                await runs.close_pipeline(ctx)
+
+        outcome = asyncio.run(_inline())
     else:
         job_id = asyncio.run(queue.send_run_job(settings, run))
         with factory() as db:

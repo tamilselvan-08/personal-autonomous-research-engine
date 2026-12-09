@@ -17,6 +17,17 @@ RUN if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; \
 
 COPY apps/api/ ./
 RUN chown -R pare:pare /app
+
+# --- worker: the API image plus headless Chromium for reading pages ---------------------------
+FROM base AS worker
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Installs Chromium and the system libraries it needs (fonts, nss, ...).
+RUN python -m playwright install --with-deps chromium     && rm -rf /var/lib/apt/lists/*     && chmod -R a+rX /ms-playwright
+USER pare
+CMD ["arq", "app.worker.WorkerSettings"]
+
+# --- api (default target, last stage): no browser -------------------------------------------
+FROM base AS api
 USER pare
 
 EXPOSE 8000
