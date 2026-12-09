@@ -8,7 +8,9 @@ links to its source. Product spec: `docs/PRD.md`. Current progress: `DEVELOPMENT
 approval are done (`DEVELOPMENT_STATUS.md` phases 1–4). Runs execute in an ARQ worker
 (`task_runs`, migration 0007) and gather sources: SearXNG search, then safe page reading
 (`app/search`, `app/fetch`) into `captured_sources` with citation ids (migration 0008).
-Field extraction, verification and reports are not built yet.
+They then extract field values (verbatim-quote checked) and write a report that passes the
+Citation Guard (migration 0009). There is no API endpoint or UI to start runs or read
+reports yet.
 
 ## Stack (as built)
 
@@ -61,16 +63,23 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    each field value together with a quote from the page. Code keeps the value only if the
    quote appears word for word in that captured source's `extracted_text` and the value
    appears in the quote; otherwise the value is stored as unsupported. A value is never
-   kept on the model's word alone. Not built yet; keep the `researcher` and `verifier`
-   roles until near-duplicate tie-breaking is decided.
+   kept on the model's word alone. Built in `app/domain/quote_check.py` (NFKC and
+   whitespace normalised; the quote must match case-sensitively, the value
+   case-insensitively). Claims are stored in `extracted_claims`. Keep the `researcher` and
+   `verifier` roles until near-duplicate tie-breaking is decided.
 4. **Sources and citations.** Every fetched source is saved in PostgreSQL in a
    `captured_sources` table (URL, final URL, fetch time, method, content hash, extracted
    text). Within a research run it gets a stable citation ID: `[S1]`, `[S2]`, … Reports cite
    only these IDs. A **Citation Guard** runs before any report is saved: every `[Sn]` must
    resolve to a captured source of that run, and every link in the report must match a
    captured source URL. Otherwise the report is rejected, never silently fixed or saved.
+   Built in `app/domain/citation_guard.py` (also rejects malformed ids, links to anything
+   not captured, and non-http links). The report writer (`summarizer` role) gets one retry
+   with the violations; then the run fails with `REPORT_REJECTED`. PARE writes the Sources
+   section itself. A `reports` insert trigger re-checks ids and URLs as a backstop, so any
+   change to the guard must keep the trigger (migration 0009) consistent.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0009`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0010`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 

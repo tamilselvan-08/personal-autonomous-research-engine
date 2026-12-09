@@ -8,8 +8,56 @@ _Last updated: 2026-12-09_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading and captured sources are built (below); no UI or endpoint to start runs yet |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction and guarded reports are built (below); no UI or endpoint to start runs or read reports yet |
 | 6–7 | Not started |
+
+---
+
+## Extraction, reports and the Citation Guard (migration 0009, 2026-12-10)
+
+**What was built**
+- Migration `0009`:
+  - `source_extractions`: one row per captured source the extractor processed. This makes
+    the step idempotent: no source is sent to the AI twice.
+  - `extracted_claims`: every proposed value with its quote, `supported` / `unsupported`
+    and a reason.
+  - `reports`: only reports that passed the guard; one per run.
+  - All three are immutable. A `reports` insert trigger re-checks `[Sn]` ids and http(s)
+    URLs against the run's captured sources.
+- `app/domain/quote_check.py`: a value is supported only if its quote is verbatim in the
+  captured text (NFKC and whitespace normalised, case-sensitive) and the value is in the
+  quote (case-insensitive). Reasons: `QUOTE_NOT_IN_SOURCE`, `VALUE_NOT_IN_QUOTE`,
+  `UNKNOWN_FIELD` (only the plan's `data_fields`), `EMPTY_VALUE`, `EMPTY_QUOTE`.
+- `app/domain/citation_guard.py`: rejects unresolved or malformed citation ids, links to
+  anything not captured, `javascript:` / `data:` / relative links, and a report with
+  findings but no citations. It never fixes anything.
+- Prompts `extractor-v1` and `report-v1`. Page text and findings are wrapped in random
+  `<<<UNTRUSTED_…>>>` markers (`app/ai/untrusted.py`). The report writer may cite only
+  `[Sn]` and writes no links; PARE adds the Sources section, with page titles stripped of
+  links and brackets.
+- `app/jobs/runs.py`: steps `search → fetch → extract → format → verify → finish`.
+  - Extract stops at the plan's AI budget or time limit. An unusable reply marks only that
+    source `failed`.
+  - A rejected report draft gets one retry with the violations; if it fails again the run
+    fails with `REPORT_REJECTED` (not retried). Rejected drafts are never stored.
+  - When nothing was verified, PARE writes a "no findings" report itself, without an AI
+    call.
+  - With no AI configured the run fails with `AI_NOT_CONFIGURED` (not retried).
+- stub-llm: `/extractor/v1` and `/report/v1` routes for manual end-to-end checks.
+- New settings: `EXTRACT_MAX_SOURCE_CHARS`, `EXTRACT_MAX_OUTPUT_TOKENS`,
+  `REPORT_MAX_OUTPUT_TOKENS`, `REPORT_MAX_FORMAT_ATTEMPTS`, `AI_STEP_TIMEOUT_SECONDS`.
+
+**Verification performed:** `ruff check` and `ruff format --check` are clean. The full API suite ran alone on the local `pare_test` cluster with `PARE_BROWSER_TESTS=1`: 643 passed, 18 skipped (live provider checks). This includes the 0009 upgrade → downgrade → upgrade round trip, the DB trigger cases shared with the Python guard, and the stub-llm extractor reply passing the real quote check.
+
+**Not yet verified:** a manual run with the stub-llm routes needs SearXNG, and Docker isn't
+available on this machine, so no end-to-end run against a live search was done. A real
+model's extraction quality is untested.
+
+**Known limitations:**
+- `entity_name` is the model's label and isn't checked against the page.
+- Values from the plan's `suggested_fields` aren't extracted.
+- No near-duplicate merging or cross-source verification yet.
+- No API endpoint or UI for reports.
 
 ---
 

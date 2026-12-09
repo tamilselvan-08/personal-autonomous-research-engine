@@ -152,12 +152,12 @@ pare/
 │   │   │   ├── ai/                provider adapters, registry, router (retries/fallback), usage recorder
 │   │   │   ├── api/               routers (v1) and request dependencies (auth, pagination)
 │   │   │   ├── core/              config, DB session, security, errors, logging, middleware
-│   │   │   ├── domain/            pure business rules (task state machine)
+│   │   │   ├── domain/            pure business rules (task state machine, quote check, Citation Guard)
 │   │   │   ├── models/            SQLAlchemy models
 │   │   │   ├── repositories/      query building where it is non-trivial (task listing)
 │   │   │   ├── schemas/           Pydantic request/response models
 │   │   │   ├── services/          business logic; route handlers stay thin (ai_service = AI façade)
-│   │   │   ├── jobs/              ARQ job functions (execute_run: search → fetch → finish; sweep)
+│   │   │   ├── jobs/              ARQ job functions (execute_run: search → fetch → extract → format → verify → finish; sweep)
 │   │   │   ├── search/            SearXNG JSON client
 │   │   │   ├── fetch/             safe page reading: SSRF guard, robots.txt, rate limits, Chromium, trafilatura
 │   │   │   ├── worker.py          ARQ worker entry point (arq app.worker.WorkerSettings)
