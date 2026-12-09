@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { PlanPanel } from "@/features/plans/plan-panel";
+import { RunControls } from "@/features/runs/run-controls";
 import { DeleteTaskDialog } from "@/features/tasks/delete-task-dialog";
 import { useTask } from "@/features/tasks/hooks";
 import { StatusBadge } from "@/features/tasks/status-badge";
@@ -142,6 +143,7 @@ export default function TaskDetailPage() {
             </Card>
           ) : null}
           <HintsCard hints={t.hints} />
+          <RunControls task={t} />
           <PlanPanel task={t} />
         </div>
 
