@@ -720,3 +720,92 @@ export interface PlanEdit {
   limits: PlanLimits;
   risks: PlanRisks;
 }
+
+// --- runs (Execution API, migration 0010) -------------------------------------------------------
+
+export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export interface RunSummary {
+  id: string;
+  task_id: string;
+  status: RunStatus;
+  trigger: "manual" | "schedule";
+  plan_version: number;
+  attempt: number;
+  max_attempts: number;
+  current_step: string | null;
+  scheduled_for: string;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  error_code: string | null;
+  report_id: string | null;
+}
+
+export interface Run extends RunSummary {
+  completed_steps: string[];
+  stop_reason: string | null;
+  checkpoint_at: string | null;
+  error_message: string | null;
+  /** Source counts by status (captured, failed, blocked, …). */
+  sources: Record<string, number>;
+  claims: { supported: number; unsupported: number; extraction_failed: number };
+}
+
+export interface RunSource {
+  id: string;
+  citation_id: string | null;
+  url: string;
+  final_url: string | null;
+  title: string | null;
+  status: string;
+  reason: string | null;
+  method: string;
+  http_status: number | null;
+  fetched_at: string;
+  content_hash: string | null;
+  text_chars: number | null;
+  search_query: string | null;
+}
+
+export type ClaimFilter = "supported" | "unsupported" | "all";
+
+export interface RunClaim {
+  id: string;
+  source_id: string;
+  citation_id: string;
+  entity_name: string;
+  field_name: string;
+  value: string;
+  quote: string;
+  status: "supported" | "unsupported";
+  reason: string | null;
+  created_at: string;
+}
+
+export interface CitedSource {
+  id: string;
+  url: string;
+  title: string | null;
+}
+
+export interface RunReport {
+  id: string;
+  run_id: string;
+  task_id: string;
+  title: string;
+  content_markdown: string;
+  sources: CitedSource[];
+  content_hash: string;
+  prompt_version: string;
+  provider_name: string | null;
+  model_identifier: string | null;
+  est_cost_usd: string | null;
+  created_at: string;
+}
+
+export interface ScheduleInput {
+  interval_minutes: number;
+  max_runs?: number | null;
+  start_at?: string | null;
+}

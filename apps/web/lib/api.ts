@@ -1,6 +1,13 @@
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, buildUrl } from "@/lib/api-client";
 import type {
   Activity,
+  ClaimFilter,
+  Run,
+  RunClaim,
+  RunReport,
+  RunSource,
+  RunSummary,
+  ScheduleInput,
   AIModel,
   AIProvider,
   AppSettings,
@@ -190,6 +197,29 @@ export const api = {
     reviewHistory: (planId: string) => apiRequest<ReviewEvent[]>(`/research-plans/${planId}/review-history`),
     eligibility: (taskId: string) => apiRequest<Eligibility>(`/tasks/${taskId}/execution-eligibility`),
   },
+  runs: {
+    start: (taskId: string) => apiRequest<Run>(`/tasks/${taskId}/runs`, { method: "POST" }),
+    list: (taskId: string, page = 1, pageSize = 5) =>
+      apiRequest<Page<RunSummary>>(`/tasks/${taskId}/runs`, {
+        query: { page, page_size: pageSize },
+      }),
+    get: (runId: string) => apiRequest<Run>(`/runs/${runId}`),
+    sources: (runId: string, page = 1, pageSize = 50) =>
+      apiRequest<Page<RunSource>>(`/runs/${runId}/sources`, {
+        query: { page, page_size: pageSize },
+      }),
+    claims: (runId: string, status: ClaimFilter = "all", page = 1, pageSize = 50) =>
+      apiRequest<Page<RunClaim>>(`/runs/${runId}/claims`, {
+        query: { status: status === "all" ? undefined : status, page, page_size: pageSize },
+      }),
+    report: (runId: string) => apiRequest<RunReport>(`/runs/${runId}/report`),
+    /** Server-sent events URL for live status (open with `withCredentials: true`). */
+    eventsUrl: (runId: string) => buildUrl(`/runs/${runId}/events`),
+    setSchedule: (taskId: string, input: ScheduleInput) =>
+      apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "PUT", body: input }),
+    clearSchedule: (taskId: string) =>
+      apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "DELETE" }),
+  },
   system: {
     ready: () => apiRequest<Readiness>("/health/ready"),
     settings: () => apiRequest<AppSettings>("/settings"),
@@ -221,6 +251,11 @@ export const queryKeys = {
   compare: (planId: string, against: string) => ["plans", planId, "compare", against] as const,
   approvalHistory: (planId: string) => ["plans", planId, "approvals"] as const,
   reviewHistory: (planId: string) => ["plans", planId, "events"] as const,
+  runs: (taskId: string) => ["tasks", "runs", taskId] as const,
+  run: (runId: string) => ["runs", runId] as const,
+  runSources: (runId: string) => ["runs", runId, "sources"] as const,
+  runClaims: (runId: string, status: string) => ["runs", runId, "claims", status] as const,
+  runReport: (runId: string) => ["runs", runId, "report"] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,
 };
