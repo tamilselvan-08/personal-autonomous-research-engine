@@ -336,3 +336,88 @@ def test_0007_task_runs_upgrade_and_downgrade(scratch_url: str) -> None:
             assert "task_runs" in inspect(conn).get_table_names()
     finally:
         engine.dispose()
+
+
+def test_0008_captured_sources_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+    try:
+        with engine.begin() as conn:
+            uid = conn.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name, password_hash) "
+                    "VALUES (gen_random_uuid(), 'a@example.com', 'A', 'x') RETURNING id"
+                )
+            ).scalar()
+            tid = conn.execute(
+                text(
+                    "INSERT INTO research_tasks (id, owner_id, title, objective, status) "
+                    "VALUES (gen_random_uuid(), :u, 'T', 'Objective text', 'running') RETURNING id"
+                ),
+                {"u": uid},
+            ).scalar()
+            pid = conn.execute(
+                text(
+                    "INSERT INTO research_plans (id, task_id, owner_id, version, schema_version, "
+                    "status, source, content, content_hash, input_snapshot, validation, "
+                    "planner_provider, planner_model, routing_role, prompt_version, generation) "
+                    "VALUES (gen_random_uuid(), :t, :u, 1, 1, 'approved', 'generated', "
+                    "'{\"title\": \"x\"}', repeat('a', 64), '{}', '{}', 'P', 'm', 'planner', "
+                    "'planner-v2', '{}') RETURNING id"
+                ),
+                {"t": tid, "u": uid},
+            ).scalar()
+            aid = conn.execute(
+                text(
+                    "INSERT INTO plan_approvals (id, plan_id, task_id, owner_id, plan_version, "
+                    "content_hash, status, approved_by, limits_snapshot) VALUES "
+                    "(gen_random_uuid(), :p, :t, :u, 1, repeat('a', 64), 'active', :u, '{}') "
+                    "RETURNING id"
+                ),
+                {"p": pid, "t": tid, "u": uid},
+            ).scalar()
+            rid = conn.execute(
+                text(
+                    "INSERT INTO task_runs (id, owner_id, task_id, plan_id, approval_id, "
+                    "plan_version, content_hash, status, trigger, max_attempts, attempt, "
+                    "lease_owner, lease_expires_at) VALUES (gen_random_uuid(), :u, :t, :p, :a, "
+                    "1, repeat('a', 64), 'running', 'manual', 3, 1, 'w1', now()) RETURNING id"
+                ),
+                {"u": uid, "t": tid, "p": pid, "a": aid},
+            ).scalar()
+            conn.execute(
+                text(
+                    "INSERT INTO captured_sources (id, run_id, task_id, owner_id, citation_number, "
+                    "url, method, status, content_hash, extracted_text) VALUES "
+                    "(gen_random_uuid(), :r, :t, :u, 1, 'https://e.com/', 'browser', 'captured', "
+                    "repeat('b', 64), 'text')"
+                ),
+                {"r": rid, "t": tid, "u": uid},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO domain_rate_limits (domain, next_allowed_at) "
+                    "VALUES ('e.com', now())"
+                )
+            )
+        with pytest.raises(Exception, match="immutable"), engine.begin() as conn:
+            conn.execute(text("UPDATE captured_sources SET extracted_text = 'changed'"))
+
+        command.downgrade(cfg, "0007")
+        with engine.connect() as conn:
+            tables = set(inspect(conn).get_table_names())
+            assert not {"captured_sources", "domain_rate_limits"} & tables
+            assert "task_runs" in tables
+            assert (
+                conn.execute(
+                    text(
+                        "SELECT count(*) FROM pg_proc WHERE proname = 'captured_sources_immutable'"
+                    )
+                ).scalar()
+                == 0
+            )
+        command.upgrade(cfg, "head")
+        assert {"captured_sources", "domain_rate_limits"} <= _tables(scratch_url)
+    finally:
+        engine.dispose()

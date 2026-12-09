@@ -108,3 +108,19 @@ class RunStatus(enum.StrEnum):
 class RunTrigger(enum.StrEnum):
     MANUAL = "manual"
     SCHEDULE = "schedule"
+
+
+class SourceStatus(enum.StrEnum):
+    """What happened when a run tried to read a URL (``captured_sources.status``)."""
+
+    CAPTURED = "captured"  # main text saved; gets a citation number [Sn]
+    BLOCKED = "blocked"  # login wall, CAPTCHA/challenge or access refused: never bypassed
+    ROBOTS_DISALLOWED = "robots_disallowed"
+    UNSAFE_URL = "unsafe_url"  # refused by the SSRF guard
+    SKIPPED = "skipped"  # unsupported content type, too large
+    FAILED = "failed"  # network/HTTP error, no main text
+
+
+class FetchMethod(enum.StrEnum):
+    BROWSER = "browser"
+    HTTP = "http"

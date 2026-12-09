@@ -73,6 +73,8 @@ def _block_provider_network() -> Iterator[None]:
 
 API_ROOT = Path(__file__).resolve().parents[1]
 TABLES = [
+    "captured_sources",
+    "domain_rate_limits",
     "task_runs",
     "password_reset_tokens",
     "usage_records",
@@ -196,3 +198,70 @@ def db_session():  # type: ignore[no-untyped-def]
         yield session
     finally:
         session.close()
+
+
+# --- approved tasks for run tests (test_task_runs, test_run_sources) ------------------------
+
+OBJECTIVE = "Identify AI startups headquartered in Bengaluru with public funding data."
+
+
+@pytest.fixture
+def adapter(app):  # type: ignore[no-untyped-def]
+    from app.ai.router import ModelRouter
+    from app.api.v1.routes.plans import get_ai_service
+    from app.core.config import get_settings
+    from app.core.db import get_session_factory
+    from app.services.ai_service import AIService
+    from tests.ai_helpers import ScriptedAdapter
+
+    scripted = ScriptedAdapter()
+    app.dependency_overrides[get_ai_service] = lambda: AIService(
+        ModelRouter(
+            get_session_factory(), get_settings(), lambda spec: scripted, sleep=lambda s: None
+        )
+    )
+    yield scripted
+    app.dependency_overrides.pop(get_ai_service, None)
+
+
+def approved_task(client, adapter) -> dict:  # type: ignore[no-untyped-def]
+    from tests.ai_helpers import API, add_provider, set_chain
+    from tests.plan_fixtures import draft_json
+
+    p = add_provider(client, "Planner AI", "plan-model", supports_json=True)
+    set_chain(client, [p["models"][0]["id"]], role="planner")
+    task = client.post(
+        f"{API}/tasks",
+        json={"title": "Bengaluru AI startups", "objective": OBJECTIVE},
+    ).json()
+    adapter.script("plan-model", [draft_json()] * 3)
+    plan = client.post(f"{API}/tasks/{task['id']}/plans/generate").json()
+    plan = client.post(
+        f"{API}/research-plans/{plan['id']}/review-decision",
+        json={"action": "start_review", "expected_status": "generated"},
+    ).json()
+    approval = client.post(
+        f"{API}/research-plans/{plan['id']}/approve",
+        json={"plan_version": 1, "content_hash": plan["content_hash"], "confirm": True},
+    )
+    assert approval.status_code == 201, approval.text
+    return {"task": task, "plan": plan, "approval": approval.json()}
+
+
+@pytest.fixture
+def approved(auth_client, adapter) -> dict:  # type: ignore[no-untyped-def]
+    return approved_task(auth_client, adapter)
+
+
+@pytest.fixture
+def settings():  # type: ignore[no-untyped-def]
+    from app.core.config import get_settings
+
+    return get_settings()
+
+
+@pytest.fixture
+def factory():  # type: ignore[no-untyped-def]
+    from app.core.db import get_session_factory
+
+    return get_session_factory()

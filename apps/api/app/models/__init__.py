@@ -1,6 +1,7 @@
 from app.models.ai import AIModel, AIProvider, ModelRoute, RoutingPolicy, Secret, UsageRecord
 from app.models.audit_event import AuditEvent
 from app.models.base import Base
+from app.models.captured_source import CapturedSource, DomainRateLimit
 from app.models.enums import TaskStatus
 from app.models.password_reset import PasswordResetToken
 from app.models.project import Project
@@ -14,6 +15,8 @@ __all__ = [
     "AIProvider",
     "AuditEvent",
     "Base",
+    "CapturedSource",
+    "DomainRateLimit",
     "ModelRoute",
     "PasswordResetToken",
     "PlanApproval",
