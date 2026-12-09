@@ -135,6 +135,15 @@ class Settings(BaseSettings):
     # Product token matched against robots.txt User-agent lines.
     robots_product_name: str = "PAREBot"
 
+    # --- Extraction and reports (migration 0009) ----------------------------------------
+    # Page text shown to the extractor (the verbatim check always uses the full stored text).
+    extract_max_source_chars: int = Field(default=30_000, ge=1_000, le=200_000)
+    extract_max_output_tokens: int = Field(default=4000, ge=256, le=32_000)
+    report_max_output_tokens: int = Field(default=6000, ge=256, le=32_000)
+    # Drafts the report writer may produce before the run fails with REPORT_REJECTED.
+    report_max_format_attempts: int = Field(default=2, ge=1, le=5)
+    ai_step_timeout_seconds: float = Field(default=120.0, ge=10, le=900)
+
     public_api_base_url: str = "http://localhost:8000"
     default_timezone: str = "UTC"
 

@@ -14,6 +14,9 @@ Point an "OpenAI-compatible endpoint" provider at one of these base URLs:
     http://127.0.0.1:9911/planner/v1   replies with a simple valid plan built from the task in the
                                        request (planner_stub.py; not an AI, but always on topic)
     http://127.0.0.1:9911/badplan/v1   replies with JSON that is not a valid plan (repairs fail)
+    http://127.0.0.1:9911/extractor/v1 extractor role: quotes the page's first sentence verbatim
+    http://127.0.0.1:9911/report/v1    summarizer role: lists the findings with their [Sn] ids
+                                       (research_stub.py; not an AI)
 
 From the Docker stack use host.docker.internal instead of 127.0.0.1 and start the stub with
 ``--host 0.0.0.0``. Test-only: never enable it in production configuration.
@@ -25,6 +28,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from planner_stub import plan_reply
+from research_stub import extract_reply, report_reply
 
 ERRORS = {
     "down": (503, {"error": {"message": "Service temporarily unavailable"}}, {}),
@@ -90,6 +94,10 @@ class Handler(BaseHTTPRequestHandler):
         wants_json = (body.get("response_format") or {}).get("type") == "json_object"
         if mode == "planner":
             content = plan_reply(body.get("messages") or [])
+        elif mode == "extractor":
+            content = extract_reply(body.get("messages") or [])
+        elif mode == "report":
+            content = report_reply(body.get("messages") or [])
         elif mode == "badplan":
             content = '{"title": "Not a complete plan"}'
         else:
