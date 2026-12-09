@@ -124,3 +124,13 @@ class SourceStatus(enum.StrEnum):
 class FetchMethod(enum.StrEnum):
     BROWSER = "browser"
     HTTP = "http"
+
+
+class ExtractionStatus(enum.StrEnum):
+    DONE = "done"
+    FAILED = "failed"  # the extractor's reply was unusable after repairs
+
+
+class ClaimStatus(enum.StrEnum):
+    SUPPORTED = "supported"  # the quote is verbatim in the source and contains the value
+    UNSUPPORTED = "unsupported"

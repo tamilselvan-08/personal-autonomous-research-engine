@@ -73,6 +73,9 @@ def _block_provider_network() -> Iterator[None]:
 
 API_ROOT = Path(__file__).resolve().parents[1]
 TABLES = [
+    "reports",
+    "extracted_claims",
+    "source_extractions",
     "captured_sources",
     "domain_rate_limits",
     "task_runs",

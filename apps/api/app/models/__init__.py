@@ -3,6 +3,7 @@ from app.models.audit_event import AuditEvent
 from app.models.base import Base
 from app.models.captured_source import CapturedSource, DomainRateLimit
 from app.models.enums import TaskStatus
+from app.models.extraction import ExtractedClaim, Report, SourceExtraction
 from app.models.password_reset import PasswordResetToken
 from app.models.project import Project
 from app.models.research_plan import PlanApproval, ResearchPlan
@@ -17,14 +18,17 @@ __all__ = [
     "Base",
     "CapturedSource",
     "DomainRateLimit",
+    "ExtractedClaim",
     "ModelRoute",
     "PasswordResetToken",
     "PlanApproval",
     "Project",
+    "Report",
     "ResearchPlan",
     "ResearchTask",
     "RoutingPolicy",
     "Secret",
+    "SourceExtraction",
     "TaskRun",
     "TaskStatus",
     "UsageRecord",

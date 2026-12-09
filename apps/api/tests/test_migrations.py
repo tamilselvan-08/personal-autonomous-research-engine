@@ -421,3 +421,40 @@ def test_0008_captured_sources_upgrade_and_downgrade(scratch_url: str) -> None:
         assert {"captured_sources", "domain_rate_limits"} <= _tables(scratch_url)
     finally:
         engine.dispose()
+
+
+def test_0009_extraction_reports_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    new_tables = {"source_extractions", "extracted_claims", "reports"}
+    assert new_tables <= _tables(scratch_url)
+    engine = create_engine(scratch_url)
+    try:
+        with engine.connect() as conn:
+            triggers = set(
+                conn.execute(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal")).scalars()
+            )
+        assert {
+            "reports_citation_guard",
+            "reports_immutable",
+            "extracted_claims_immutable",
+            "source_extractions_immutable",
+        } <= triggers
+
+        command.downgrade(cfg, "0008")
+        with engine.connect() as conn:
+            assert not new_tables & set(inspect(conn).get_table_names())
+            functions = set(
+                conn.execute(
+                    text(
+                        "SELECT proname FROM pg_proc WHERE proname IN "
+                        "('reports_citation_guard', 'pare_reject_update')"
+                    )
+                ).scalars()
+            )
+            assert functions == set()
+        assert "captured_sources" in _tables(scratch_url)
+        command.upgrade(cfg, "head")
+        assert new_tables <= _tables(scratch_url)
+    finally:
+        engine.dispose()
