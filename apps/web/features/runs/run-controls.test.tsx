@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RunControls, validateSchedule } from "@/features/runs/run-controls";
+import { RunControls } from "@/features/runs/run-controls";
 import {
   APPROVED_TASK,
   FINISHED_RUN,
@@ -89,45 +89,81 @@ describe("Run now", () => {
 });
 
 describe("Schedule", () => {
-  it("validates like the API", () => {
-    expect(validateSchedule({ interval: "60", maxRuns: "" })).toEqual({});
-    expect(validateSchedule({ interval: "14", maxRuns: "" }).interval_minutes).toMatch(/15 minutes/);
-    expect(validateSchedule({ interval: "", maxRuns: "" }).interval_minutes).toBeDefined();
-    expect(validateSchedule({ interval: "30.5", maxRuns: "" }).interval_minutes).toBeDefined();
-    expect(validateSchedule({ interval: "60", maxRuns: "0" }).max_runs).toBeDefined();
-    expect(validateSchedule({ interval: "60", maxRuns: "3" })).toEqual({});
+  it("offers presets instead of minutes", () => {
+    fakeRunsApi();
+    renderControls();
+    const often = screen.getByRole("radiogroup", { name: "How often" });
+    expect(within(often).getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "Every hour",
+      "Every 6 hours",
+      "Daily",
+      "Weekly",
+      "Custom",
+    ]);
+    expect(within(often).getByRole("radio", { name: "Daily" })).toHaveAttribute("aria-checked", "true");
+    const runs = screen.getByRole("radiogroup", { name: "How many runs" });
+    expect(within(runs).getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "10 runs",
+      "30 runs",
+      "Keep running",
+      "Custom",
+    ]);
+    expect(screen.queryByLabelText(/minutes\)/)).toBeNull(); // no "Run every (minutes)" field
   });
 
-  it("does not send an invalid schedule", async () => {
+  it("does not send an invalid custom schedule", async () => {
     const { fetchMock } = fakeRunsApi();
     renderControls();
-    const interval = screen.getByLabelText(/Run every/);
-    await userEvent.clear(interval);
-    await userEvent.type(interval, "10");
-    await userEvent.type(screen.getByLabelText(/Stop after/), "0");
+    const often = screen.getByRole("radiogroup", { name: "How often" });
+    await userEvent.click(within(often).getByRole("radio", { name: "Custom" }));
+    const amount = screen.getByLabelText("Repeat every");
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "10");
+    await userEvent.selectOptions(screen.getByLabelText("Unit"), "minutes");
+    const runGroup = screen.getByRole("radiogroup", { name: "How many runs" });
+    await userEvent.click(within(runGroup).getByRole("radio", { name: "Custom" }));
+    const runs = screen.getByLabelText("Number of runs");
+    await userEvent.clear(runs);
+    await userEvent.type(runs, "0");
     await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     expect(screen.getByText("Runs can be at most every 15 minutes.")).toBeInTheDocument();
-    expect(screen.getByText("Enter 1 or more, or leave empty.")).toBeInTheDocument();
+    expect(screen.getByText("Enter 1 or more.")).toBeInTheDocument();
     expect(calls(fetchMock, "PUT", "/schedule")).toHaveLength(0);
   });
 
-  it("saves a schedule with the right body", async () => {
+  it("saves a preset schedule with the right body", async () => {
     const { fetchMock } = fakeRunsApi();
     renderControls();
-    const interval = screen.getByLabelText(/Run every/);
-    await userEvent.clear(interval);
-    await userEvent.type(interval, "90");
-    await userEvent.type(screen.getByLabelText(/Stop after/), "3");
+    await userEvent.click(screen.getByRole("radio", { name: "Every 6 hours" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Keep running" }));
     await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     await waitFor(() => expect(calls(fetchMock, "PUT", "/tasks/t1/schedule")).toHaveLength(1));
     const [, init] = calls(fetchMock, "PUT", "/tasks/t1/schedule")[0]!;
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
-      interval_minutes: 90,
-      max_runs: 3,
+      interval_minutes: 360,
+      max_runs: null,
     });
   });
 
-  it("shows the active schedule and stops it after confirmation", async () => {
+  it("saves a custom schedule in hours", async () => {
+    const { fetchMock } = fakeRunsApi();
+    renderControls();
+    const often = screen.getByRole("radiogroup", { name: "How often" });
+    await userEvent.click(within(often).getByRole("radio", { name: "Custom" }));
+    const amount = screen.getByLabelText("Repeat every");
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "3");
+    await userEvent.click(screen.getByRole("radio", { name: "30 runs" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    await waitFor(() => expect(calls(fetchMock, "PUT", "/tasks/t1/schedule")).toHaveLength(1));
+    const [, init] = calls(fetchMock, "PUT", "/tasks/t1/schedule")[0]!;
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      interval_minutes: 180,
+      max_runs: 30,
+    });
+  });
+
+  it("shows the active schedule in words and stops it after confirmation", async () => {
     const { fetchMock } = fakeRunsApi();
     renderControls({
       ...APPROVED_TASK,
@@ -136,7 +172,7 @@ describe("Schedule", () => {
       max_runs: 3,
       runs_completed: 1,
     });
-    expect(screen.getByText(/Every 60 min/)).toHaveTextContent("1 of 3 runs");
+    expect(screen.getByText(/Every hour · next run/)).toHaveTextContent("1 of 3 runs");
     await userEvent.click(screen.getByRole("button", { name: "Stop schedule" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(calls(fetchMock, "DELETE", "/schedule")).toHaveLength(0); // not before confirming
@@ -144,10 +180,24 @@ describe("Schedule", () => {
     await waitFor(() => expect(calls(fetchMock, "DELETE", "/tasks/t1/schedule")).toHaveLength(1));
   });
 
+  it("opens an existing schedule on its preset", async () => {
+    fakeRunsApi();
+    renderControls({
+      ...APPROVED_TASK,
+      schedule_interval_minutes: 1440,
+      next_run_at: "2026-12-10T11:00:00Z",
+      max_runs: null,
+    });
+    expect(screen.getByText(/Daily · next run/)).toHaveTextContent("keeps running");
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByRole("radio", { name: "Daily" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Keep running" })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("asks for an approved plan before scheduling a draft", () => {
     fakeRunsApi();
     renderControls({ ...APPROVED_TASK, status: "draft" });
     expect(screen.getByText("Approve a research plan to run this task on a schedule.")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Run every/)).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "How often" })).toBeNull();
   });
 });

@@ -10,7 +10,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import {
   isTerminal,
@@ -20,11 +19,19 @@ import {
   useStartRun,
 } from "@/features/runs/hooks";
 import { RUN_STATUS_LABELS, runError } from "@/features/runs/labels";
+import { SchedulePicker } from "@/features/runs/schedule-picker";
+import {
+  choiceFromSchedule,
+  describeInterval,
+  describeRuns,
+  scheduleFromChoice,
+  type ScheduleChoice,
+  type ScheduleErrors,
+} from "@/features/runs/schedule-presets";
 import { ApiError, errorMessage } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/utils";
 import type { ResearchTask, RunSummary, TaskStatus } from "@/types/api";
 
-export const MIN_INTERVAL_MINUTES = 15;
 const RUNNABLE: ReadonlySet<TaskStatus> = new Set(["approved", "completed", "failed", "cancelled"]);
 const ACTIVE: ReadonlySet<TaskStatus> = new Set(["queued", "running", "paused"]);
 
@@ -94,24 +101,6 @@ function RecentRuns({ runs }: { runs: RunSummary[] }) {
   );
 }
 
-export interface ScheduleValues {
-  interval: string;
-  maxRuns: string;
-}
-
-export function validateSchedule(v: ScheduleValues): Record<string, string> {
-  const errors: Record<string, string> = {};
-  const interval = Number(v.interval);
-  if (!v.interval.trim() || !Number.isInteger(interval)) errors.interval_minutes = "Enter whole minutes.";
-  else if (interval < MIN_INTERVAL_MINUTES)
-    errors.interval_minutes = `Runs can be at most every ${MIN_INTERVAL_MINUTES} minutes.`;
-  if (v.maxRuns.trim()) {
-    const max = Number(v.maxRuns);
-    if (!Number.isInteger(max) || max < 1) errors.max_runs = "Enter 1 or more, or leave empty.";
-  }
-  return errors;
-}
-
 function ScheduleForm({
   task,
   onDone,
@@ -120,67 +109,32 @@ function ScheduleForm({
   onDone: () => void;
 }) {
   const setSchedule = useSetSchedule(task.id);
-  const [values, setValues] = useState<ScheduleValues>({
-    interval: String(task.schedule_interval_minutes ?? 60),
-    maxRuns: task.max_runs ? String(task.max_runs) : "",
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const serverErrors =
+  const [choice, setChoice] = useState<ScheduleChoice>(() =>
+    choiceFromSchedule(task.schedule_interval_minutes, task.max_runs),
+  );
+  const [errors, setErrors] = useState<ScheduleErrors>({});
+  const serverErrors: ScheduleErrors =
     setSchedule.error instanceof ApiError ? setSchedule.error.fieldMessages() : {};
   const shown = { ...serverErrors, ...errors };
 
   return (
     <form
       noValidate
-      className="space-y-3"
+      className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const found = validateSchedule(values);
+        const { value, errors: found } = scheduleFromChoice(choice);
         setErrors(found);
-        if (Object.keys(found).length) return;
-        setSchedule.mutate(
-          {
-            interval_minutes: Number(values.interval),
-            max_runs: values.maxRuns.trim() ? Number(values.maxRuns) : null,
+        if (!value) return;
+        setSchedule.mutate(value, {
+          onSuccess: () => {
+            toast.success("Schedule saved");
+            onDone();
           },
-          {
-            onSuccess: () => {
-              toast.success("Schedule saved");
-              onDone();
-            },
-          },
-        );
+        });
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field id="schedule-interval" label="Run every (minutes)" error={shown.interval_minutes} required>
-          <Input
-            id="schedule-interval"
-            type="number"
-            inputMode="numeric"
-            min={MIN_INTERVAL_MINUTES}
-            value={values.interval}
-            aria-invalid={!!shown.interval_minutes}
-            onChange={(e) => setValues((v) => ({ ...v, interval: e.target.value }))}
-          />
-        </Field>
-        <Field
-          id="schedule-max-runs"
-          label="Stop after (runs)"
-          error={shown.max_runs}
-          hint="Leave empty to keep running"
-        >
-          <Input
-            id="schedule-max-runs"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            value={values.maxRuns}
-            aria-invalid={!!shown.max_runs}
-            onChange={(e) => setValues((v) => ({ ...v, maxRuns: e.target.value }))}
-          />
-        </Field>
-      </div>
+      <SchedulePicker value={choice} onChange={setChoice} errors={shown} idPrefix="task-schedule" />
       {setSchedule.isError && !Object.keys(serverErrors).length ? (
         <StartError error={setSchedule.error} />
       ) : null}
@@ -212,14 +166,16 @@ function ScheduleSection({ task }: { task: ResearchTask }) {
       {scheduled && !editing ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
           <p>
-            Every {task.schedule_interval_minutes} min · next run{" "}
+            {describeInterval(task.schedule_interval_minutes!)} · next run{" "}
             <time dateTime={task.next_run_at!}>{formatDateTime(task.next_run_at!)}</time>
             {task.max_runs ? (
               <>
                 {" "}
                 · {task.runs_completed ?? 0} of {task.max_runs} runs
               </>
-            ) : null}
+            ) : (
+              <> · {describeRuns(null)}</>
+            )}
           </p>
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="outline" onClick={() => setEditing(true)}>

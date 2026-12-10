@@ -74,7 +74,7 @@ export function useRunReport(runId: string, reportId: string | null | undefined)
 
 // --- mutations ----------------------------------------------------------------------------------
 
-function invalidateTask(qc: QueryClient, taskId: string) {
+export function invalidateTask(qc: QueryClient, taskId: string) {
   void qc.invalidateQueries({ queryKey: queryKeys.task(taskId) });
   void qc.invalidateQueries({ queryKey: queryKeys.runs(taskId) });
   void qc.invalidateQueries({ queryKey: queryKeys.taskList({}).slice(0, 2) });
