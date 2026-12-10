@@ -10,6 +10,7 @@ from app.schemas.task import (
     ActivityOut,
     TaskCreate,
     TaskOut,
+    TaskProjectIn,
     TaskSort,
     TaskStats,
     TaskStatusOut,
@@ -88,6 +89,16 @@ def get_task_status(task_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Tas
 )
 def update_task(task_id: uuid.UUID, data: TaskUpdate, user: CurrentUser, db: DbSession) -> TaskOut:
     return task_service.update_task(db, user.id, task_id, data)
+
+
+@router.put(
+    "/{task_id}/project",
+    response_model=TaskOut,
+    responses={422: {"model": ErrorResponse}},
+    summary="Move a research task into a project (or out of one), in any status",
+)
+def move_task(task_id: uuid.UUID, data: TaskProjectIn, user: CurrentUser, db: DbSession) -> TaskOut:
+    return task_service.move_task(db, user.id, task_id, data.project_id)
 
 
 @router.delete(

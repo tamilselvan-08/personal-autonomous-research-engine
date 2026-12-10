@@ -112,6 +112,32 @@ def list_tasks(
     return make_page([to_out(t) for t in rows], total, params)
 
 
+def move_task(
+    db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, project_id: uuid.UUID | None
+) -> TaskOut:
+    """File a task in a project (or none). Allowed in every status: it never touches the
+    task's request or plan, unlike editing."""
+    task = _get_owned(db, owner_id, task_id)
+    _validate_project(db, owner_id, project_id)
+    previous = task.project_id
+    if previous != project_id:
+        task.project_id = project_id
+        audit_service.record(
+            db,
+            actor_id=owner_id,
+            action="task.moved",
+            entity_type="research_task",
+            entity_id=task.id,
+            data={
+                "from_project_id": str(previous) if previous else None,
+                "to_project_id": str(project_id) if project_id else None,
+            },
+        )
+        db.commit()
+        db.refresh(task)
+    return to_out(task)
+
+
 def get_task(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID) -> TaskOut:
     return to_out(_get_owned(db, owner_id, task_id))
 

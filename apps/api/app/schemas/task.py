@@ -200,3 +200,11 @@ class ActivityOut(ORMModel):
     entity_id: uuid.UUID | None
     data: dict[str, Any]
     created_at: datetime
+
+
+class TaskProjectIn(BaseModel):
+    """Move a task into a project, or out of any project with ``null``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: uuid.UUID | None
