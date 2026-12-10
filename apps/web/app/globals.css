@@ -3,56 +3,70 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --radius: 0.5rem;
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.2 0.01 260);
+  --radius: 0.625rem;
+  /* Monochrome: pure greys only (chroma 0). Light: off-white paper, black ink. */
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.15 0 0);
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.965 0.004 260);
-  --muted-foreground: oklch(0.5 0.015 260);
-  --border: oklch(0.91 0.006 260);
-  --input: oklch(0.88 0.008 260);
-  --ring: oklch(0.55 0.11 195);
-  --primary: oklch(0.45 0.09 195);
+  --muted: oklch(0.96 0 0);
+  --muted-foreground: oklch(0.47 0 0);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.86 0 0);
+  --ring: oklch(0.35 0 0);
+  --primary: oklch(0.15 0 0);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0.006 260);
+  --secondary: oklch(0.955 0 0);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.955 0.012 195);
-  --accent-foreground: oklch(0.3 0.06 195);
-  --destructive: oklch(0.55 0.2 27);
+  --accent: oklch(0.945 0 0);
+  --accent-foreground: oklch(0.15 0 0);
+  /* The one colour kept: errors and destructive actions must stay recognisable. */
+  --destructive: oklch(0.55 0.19 27);
   --destructive-foreground: oklch(0.99 0 0);
-  --sidebar: oklch(0.975 0.003 260);
-  --success: oklch(0.52 0.13 150);
-  --warning: oklch(0.62 0.14 70);
-  --info: oklch(0.52 0.13 250);
+  --sidebar: oklch(0.97 0 0);
+  --success: oklch(0.3 0 0);
+  --warning: oklch(0.45 0 0);
+  --info: oklch(0.4 0 0);
+  /* Depth: frosted glass and a soft ink-coloured halo. */
+  --glass: oklch(1 0 0 / 0.72);
+  --halo: 0 0 0 1px oklch(0 0 0 / 0.08), 0 0 0 6px oklch(0 0 0 / 0.05),
+    0 8px 28px -8px oklch(0 0 0 / 0.18);
+  --halo-soft: 0 0 0 4px oklch(0 0 0 / 0.04), 0 6px 20px -10px oklch(0 0 0 / 0.16);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.04), 0 4px 16px -8px oklch(0 0 0 / 0.08);
 }
 
 .dark {
-  --background: oklch(0.17 0.008 260);
-  --foreground: oklch(0.94 0.004 260);
-  --card: oklch(0.2 0.009 260);
+  /* Dark: near-black surfaces, white ink. */
+  --background: oklch(0.13 0 0);
+  --foreground: oklch(0.97 0 0);
+  --card: oklch(0.17 0 0);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.21 0.009 260);
+  --popover: oklch(0.19 0 0);
   --popover-foreground: var(--foreground);
-  --muted: oklch(0.24 0.01 260);
-  --muted-foreground: oklch(0.68 0.012 260);
-  --border: oklch(0.29 0.01 260);
-  --input: oklch(0.33 0.012 260);
-  --ring: oklch(0.7 0.1 195);
-  --primary: oklch(0.72 0.1 195);
-  --primary-foreground: oklch(0.17 0.02 260);
-  --secondary: oklch(0.25 0.01 260);
+  --muted: oklch(0.22 0 0);
+  --muted-foreground: oklch(0.7 0 0);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.16);
+  --ring: oklch(0.8 0 0);
+  --primary: oklch(0.97 0 0);
+  --primary-foreground: oklch(0.13 0 0);
+  --secondary: oklch(0.22 0 0);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.26 0.03 195);
-  --accent-foreground: oklch(0.88 0.06 195);
-  --destructive: oklch(0.63 0.19 25);
+  --accent: oklch(0.24 0 0);
+  --accent-foreground: oklch(0.97 0 0);
+  --destructive: oklch(0.65 0.18 25);
   --destructive-foreground: oklch(0.99 0 0);
-  --sidebar: oklch(0.155 0.008 260);
-  --success: oklch(0.72 0.14 150);
-  --warning: oklch(0.78 0.13 75);
-  --info: oklch(0.72 0.12 250);
+  --sidebar: oklch(0.11 0 0);
+  --success: oklch(0.88 0 0);
+  --warning: oklch(0.78 0 0);
+  --info: oklch(0.82 0 0);
+  --glass: oklch(0.17 0 0 / 0.66);
+  --halo: 0 0 0 1px oklch(1 0 0 / 0.14), 0 0 0 6px oklch(1 0 0 / 0.06),
+    0 8px 32px -6px oklch(1 0 0 / 0.1);
+  --halo-soft: 0 0 0 4px oklch(1 0 0 / 0.05), 0 6px 24px -10px oklch(1 0 0 / 0.1);
+  --shadow-card: 0 1px 0 oklch(1 0 0 / 0.03) inset;
 }
 
 @theme inline {
@@ -108,4 +122,38 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+}
+
+/* Frosted glass: a translucent surface over blurred content. */
+@utility glass {
+  background: var(--glass);
+  /* Standard property last: the CSS optimiser keeps only the final one of the pair. */
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+
+/* A soft monochrome glow ring, for focused prompts, active cards and primary actions. */
+@utility halo {
+  box-shadow: var(--halo);
+}
+
+@utility halo-soft {
+  box-shadow: var(--halo-soft);
+}
+
+@utility halo-focus {
+  transition:
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+  &:focus-within {
+    box-shadow: var(--halo);
+    border-color: var(--ring);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
 }

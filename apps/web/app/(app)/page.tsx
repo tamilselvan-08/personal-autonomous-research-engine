@@ -11,6 +11,7 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
+import { useRef } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { StatusBadge } from "@/features/tasks/status-badge";
 import { useAuth } from "@/hooks/use-auth";
 import { api, queryKeys } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
+import { useStaggerIn } from "@/lib/motion";
 import { describeAction } from "@/lib/status";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 
@@ -134,6 +136,8 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const stats = useQuery({ queryKey: queryKeys.taskStats, queryFn: api.tasks.stats });
   const isNew = stats.data?.total === 0;
+  const statCards = useRef<HTMLDivElement>(null);
+  useStaggerIn(statCards, [stats.isSuccess], ":scope > *");
 
   return (
     <>
@@ -156,7 +160,7 @@ export default function DashboardPage() {
           onRetry={() => void stats.refetch()}
         />
       ) : (
-        <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div ref={statCards} className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatCard label="Research tasks" value={stats.data?.total} icon={Layers} hint="All tasks you own" />
           <StatCard
             label="Active"
@@ -176,9 +180,8 @@ export default function DashboardPage() {
             title="No research yet"
             description={
               <>
-                Create a research task by describing what you want to find out. In upcoming releases
-                PARE will draft a plan for you to approve, then collect and verify the information
-                with sources.
+                Describe what you want to find out. PARE drafts a plan for you to approve, then
+                collects and verifies the information, with a source for every value.
               </>
             }
             action={

@@ -1,7 +1,7 @@
 "use client";
 
 import { Clock, Cpu, Globe, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { useBrowserStatus } from "@/features/browser/hooks";
 import { errorMessage } from "@/lib/api-client";
+import { useStaggerIn } from "@/lib/motion";
 import { cn, formatDateTime } from "@/lib/utils";
 import type { BrowserStatus, DomainCooldown, FetchConfig, SourceOutcome } from "@/types/api";
 
@@ -298,6 +299,8 @@ function RecentCard({
 export function BrowserStatusView() {
   const [windowHours, setWindowHours] = useState<number>(24);
   const status = useBrowserStatus(windowHours);
+  const cards = useRef<HTMLDivElement>(null);
+  useStaggerIn(cards, [status.isSuccess], ":scope > .grid > *, :scope > :not(.grid)");
 
   return (
     <>
@@ -317,7 +320,7 @@ export function BrowserStatusView() {
           onRetry={() => void status.refetch()}
         />
       ) : (
-        <div className="space-y-6">
+        <div ref={cards} className="space-y-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <WorkerCard status={status.data} />
             <CooldownCard status={status.data} fetchedAt={status.dataUpdatedAt} />

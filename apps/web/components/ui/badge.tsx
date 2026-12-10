@@ -9,11 +9,12 @@ export const badgeVariants = cva(
     variants: {
       tone: {
         neutral: "border-border bg-muted text-muted-foreground",
-        info: "border-info/30 bg-info/10 text-info",
-        warning: "border-warning/30 bg-warning/10 text-warning",
-        success: "border-success/30 bg-success/10 text-success",
+        // Monochrome: states differ by fill and border style, not by colour.
+        info: "border-foreground/40 bg-transparent text-foreground",
+        warning: "border-dashed border-foreground/50 bg-transparent text-foreground",
+        success: "border-foreground bg-foreground text-background",
         danger: "border-destructive/30 bg-destructive/10 text-destructive",
-        accent: "border-primary/30 bg-accent text-accent-foreground",
+        accent: "border-foreground/20 bg-accent text-accent-foreground",
       },
     },
     defaultVariants: { tone: "neutral" },

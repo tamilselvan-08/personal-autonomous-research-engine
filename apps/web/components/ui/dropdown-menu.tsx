@@ -18,7 +18,7 @@ export function DropdownMenuContent({
       <Primitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md",
+          "glass z-50 min-w-44 rounded-lg border p-1 text-popover-foreground shadow-lg",
           className,
         )}
         {...props}
