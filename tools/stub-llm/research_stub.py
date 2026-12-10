@@ -44,11 +44,19 @@ def extract_reply(messages: list[dict]) -> str:
 
 
 def report_reply(messages: list[dict]) -> str:
+    """A report-v2 reply: title, executive summary and key findings (PARE adds the rest)."""
     data = _payload(messages)
     findings = data.get("findings") or []
-    lines = [
-        f"- {f.get('entity')}: {f.get('field')} = {f.get('value')} [{f.get('source')}]"
-        for f in findings
+    items = [
+        f"{f.get('entity')}: {f.get('field')} is {f.get('value')} [{f.get('source')}]."
+        for f in findings[:12]
     ]
-    body = "## Findings\n\n" + ("\n".join(lines) if lines else "Nothing was verified.")
-    return json.dumps({"title": "Research report (stub)", "body_markdown": body})
+    first = items[0] if items else "Nothing was verified."
+    summary = f"The stub found {len(findings)} verified values. {first}"
+    return json.dumps(
+        {
+            "title": "Research report (stub)",
+            "executive_summary": summary,
+            "key_findings": items or [first],
+        }
+    )

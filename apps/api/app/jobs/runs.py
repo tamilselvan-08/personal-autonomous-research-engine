@@ -46,7 +46,8 @@ from app.ai.router import (
 )
 from app.core.config import Settings, get_settings
 from app.core.db import get_session_factory
-from app.domain.citation_guard import check_report, cited_numbers
+from app.domain import report_layout
+from app.domain.citation_guard import Violation, check_report, cited_numbers
 from app.domain.quote_check import check_claim
 from app.fetch import rate_limit
 from app.fetch.browser import PlaywrightBrowser
@@ -394,14 +395,6 @@ async def step_extract(
     return checkpoint
 
 
-def _no_findings_body(fields: list[str]) -> str:
-    listed = ", ".join(fields) or "none"
-    return (
-        "No value could be verified against a captured source, so this report has no "
-        f"findings.\n\nRequested fields not found: {listed}."
-    )
-
-
 async def step_format(
     ctx: dict[str, Any], plan: RunPlan, checkpoint: Checkpoint, save: Save, lost: asyncio.Event
 ) -> Checkpoint:
@@ -413,9 +406,11 @@ async def step_format(
     state = dict(checkpoint.get("format") or {})
     rejections: list[list[dict[str, str]]] = list(state.get("rejections", []))
 
+    counts = await _db(ctx, report_service.claim_counts, plan.run_id)
+
     if not claims:
         # Nothing verified: PARE writes the report itself, no AI call.
-        title, body = plan.content.title, _no_findings_body(field_names)
+        title, body = plan.content.title, report_layout.no_findings_body(field_names, counts)
         sources = report_service.sources_section(captured, [])
         draft = {"title": title, "body": body, "sources": sources, "cited": [], "meta": None}
         return {**checkpoint, "format": {"draft": draft, "rejections": rejections}}
@@ -452,15 +447,27 @@ async def step_format(
                 raise abort from exc
             raise
         draft_data: ReportDraft = result.data
-        heading_body = f"# {draft_data.title.strip()}\n\n{draft_data.body_markdown.strip()}"
+        title = " ".join(draft_data.title.split())
+        body = report_layout.compose_body(
+            executive_summary=draft_data.executive_summary,
+            key_findings=draft_data.key_findings,
+            claims=claims,
+            fields=field_names,
+            counts=counts,
+        )
+        heading_body = f"# {title}\n\n{body}"
         numbers = [n for n in cited_numbers(heading_body) if n in captured]
         sources = report_service.sources_section(captured, numbers)
         violations = check_report(heading_body, sources, guard_map, require_citation=True)
+        violations += [
+            Violation("UNCITED_FINDING", finding)
+            for finding in report_layout.uncited_findings(draft_data.key_findings)
+        ]
         if not violations:
             meta = _meta(result, prompt.prompt_version)
             draft = {
-                "title": draft_data.title.strip(),
-                "body": draft_data.body_markdown.strip(),
+                "title": title,
+                "body": body,
                 "sources": sources,
                 "cited": numbers,
                 "meta": {

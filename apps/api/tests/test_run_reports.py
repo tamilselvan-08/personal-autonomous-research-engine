@@ -34,8 +34,13 @@ def reply(*claims: dict) -> str:
     return json.dumps({"claims": list(claims)})
 
 
-def draft(body: str, title: str = "Bengaluru AI startups") -> str:
-    return json.dumps({"title": title, "body_markdown": body})
+def draft(
+    summary: str, title: str = "Bengaluru AI startups", findings: list[str] | None = None
+) -> str:
+    """A report-v2 reply: the model writes the summary and key findings only."""
+    return json.dumps(
+        {"title": title, "executive_summary": summary, "key_findings": findings or [summary]}
+    )
 
 
 GOOD_S1 = reply(
@@ -43,7 +48,7 @@ GOOD_S1 = reply(
     claim("website", "acme.example", "Its website is acme.example"),  # not on the page
 )
 GOOD_S2 = reply(claim("ceo_name", "Priya", "Acme raised 10 million dollars"))  # unknown field
-GOOD_REPORT = draft("## Acme\n\n- Total funding: 10 million dollars [S1]\n- Founded: not found")
+GOOD_REPORT = draft("Acme raised a total of 10 million dollars [S1].")
 
 
 def _run(factory, settings, approved, ai, **extra):  # type: ignore[no-untyped-def]
@@ -99,7 +104,7 @@ def test_run_extracts_checks_quotes_and_saves_a_guarded_report(
     assert f"- [S1] [Title of {URL1}]" not in report.content_markdown  # title made safe
     assert f"({URL1})" in report.content_markdown  # PARE's Sources section links S1
     assert URL2 not in report.content_markdown  # S2 is not cited, so not listed
-    assert report.prompt_version == "report-v1" and report.model_identifier == "report-model"
+    assert report.prompt_version == "report-v2" and report.model_identifier == "report-model"
 
     done, task_status = _state(factory, run.id)
     assert task_status is TaskStatus.COMPLETED
