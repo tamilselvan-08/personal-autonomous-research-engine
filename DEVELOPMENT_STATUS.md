@@ -8,14 +8,71 @@ _Last updated: 2026-12-10_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports, run cancellation, the Browser Manager status page, the standard report layout and report exports are built |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports, run cancellation, the Browser Manager status page, the standard report layout and report exports are built, and follow-up questions on reports (Sprint B) |
 | 6–7 | Not started |
+
+---
+
+## Sprint B — clean report view, follow-up Q&A, sidebar (migration 0012, 2026-12-10)
+
+### What was built
+- **report-v3** (`report_prompt.py`, `report_layout.py`, `jobs/runs.py`): the model returns
+  `key_takeaways` (the old `key_findings` name still parses). The prompt is told the entity
+  count and whether the comparison table is shown. If it is, the takeaways must state
+  patterns across entities, not repeat single rows. The heading is now "Key takeaways". An
+  uncited takeaway still costs the one retry. Saved v1 and v2 reports are unchanged.
+- **Follow-up Q&A**: `GET /runs/{id}/messages` and `POST /runs/{id}/ask`
+  (`followup_service.py`, `followup_prompt.py`, prompt `followup-v1`).
+  - Only the owner can use them, and only on a completed report; otherwise 404, or 409
+    `REPORT_NOT_READY`.
+  - The answer uses the `summarizer` role and runs in the request. It is built only from
+    this run's report, verified values (at most 300) and keyword-selected source excerpts
+    (at most 8 × 3,000 characters, 24,000 in total), plus the last 6 messages, all inside
+    one untrusted block.
+  - Every answer goes through the Citation Guard before it is saved. It gets one retry
+    with the violations; if that fails too, the API returns 422 `ANSWER_REJECTED` and
+    saves nothing. An answer the sources can't support may have no citations; the UI marks
+    it "Not found in this run's sources".
+  - A thread holds at most 100 messages (409 `THREAD_FULL`), and asking is rate-limited
+    by `FOLLOWUP_RATE_LIMIT_PER_MINUTE` (default 10).
+- **Migration `0012`** adds the `report_messages` table. Its insert trigger re-checks the
+  owner, the cited numbers, the `[Sn]` ids and the links against the run's captured
+  sources. The table is append-only: UPDATE is refused. The next migration is `0013`.
+- **`PUT /tasks/{id}/project`** files a task in a project, or in none, in any status. It
+  checks that the project belongs to the user and writes the audit event `task.moved`.
+- **Web**:
+  - `components/layout/sidebar.tsx` replaces the page list. From the top: New Research;
+    collapsible Projects with up to 8 tasks each and a "View all" link; Recent Research,
+    the 20 newest tasks that are not in a project; then the app's pages. Collapse state
+    is kept in localStorage.
+  - Move to project works from a sidebar row's menu and from the task page's ⋯ menu.
+  - A completed run shows one "Completed in … · N sources · N verified values" pill that
+    expands to the steps, so the report comes first. Other statuses keep the two-column
+    view.
+  - The follow-up thread sits under the report. Enter sends and Shift+Enter adds a new
+    line; the question shows straight away while the answer loads. Errors appear in the
+    thread, with a link to AI Providers when no model is set. `[Sn]` in an answer opens
+    the source.
+
+### Verification
+- pytest on PostgreSQL: the full suite; new `test_report_followup.py` (20 tests),
+  `test_task_move.py` (4) and the 0012 migration round trip.
+- ruff: clean.
+- Web: typecheck, lint and build pass; Vitest 155/155, including new sidebar and
+  report-thread tests.
+- Browser (stub LLM, local test database):
+  - the sidebar shows projects and recent research;
+  - moving a task puts it under its project (PUT → 200);
+  - a finished run shows the pill, and the v3 report shows "Key takeaways";
+  - a follow-up returned a cited answer (`/ask` → 200), and its `[S1]` opened and
+    highlighted the source;
+  - light and dark themes checked; no console errors.
 
 ---
 
 ## Sprint A — simpler research flow, standard reports, exports (2026-12-10)
 
-No database change (no migration; the next is still `0012`).
+No database change (no migration).
 
 ### What was built
 - **Standard report layout (`report-v2`).** The `summarizer` model now returns only

@@ -25,7 +25,13 @@ the comparison table, gaps and Sources. `GET /runs/{id}/report/export` returns P
 `report_export_service.py`). The web app's New Research page is one prompt, the task page
 shows a Plan Summary Card with Approve & Run Now, and schedules use presets
 (`features/runs/schedule-presets.ts`). The theme is monochrome; motion uses GSAP through
-`lib/motion.ts` (skipped with reduced motion and in tests).
+`lib/motion.ts` (skipped with reduced motion and in tests). Sprint B: reports are `report-v3` ("Key takeaways"
+state patterns across entities, not table rows). Completed reports take follow-up
+questions (`GET /runs/{id}/messages`, `POST /runs/{id}/ask`, `app/services/followup_service.py`,
+migration 0012 `report_messages`, append-only with a trigger backstop). The answers use only
+that run's sources and pass the Citation Guard. `PUT /tasks/{id}/project` files a task in
+a project in any status. The web sidebar (`components/layout/sidebar.tsx`) shows New
+Research, Projects and Recent Research.
 
 ## Stack (as built)
 
@@ -94,7 +100,7 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    section itself. A `reports` insert trigger re-checks ids and URLs as a backstop, so any
    change to the guard must keep the trigger (migration 0009) consistent.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0012`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0013`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 
