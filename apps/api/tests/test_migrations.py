@@ -496,3 +496,25 @@ def test_0010_run_schedules_upgrade_and_downgrade(scratch_url: str) -> None:
         command.upgrade(cfg, "head")
     finally:
         engine.dispose()
+
+
+def test_0011_source_recent_index_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+
+    def indexes() -> dict[str, list[str]]:
+        with engine.connect() as conn:
+            return {
+                i["name"]: i["column_names"] for i in inspect(conn).get_indexes("captured_sources")
+            }
+
+    try:
+        assert indexes()["ix_captured_sources_owner_fetched_at"] == ["owner_id", "fetched_at"]
+        command.downgrade(cfg, "0010")
+        assert "ix_captured_sources_owner_fetched_at" not in indexes()
+        assert "ix_captured_sources_owner_task" in indexes()  # 0008's index stays
+        command.upgrade(cfg, "head")
+        assert "ix_captured_sources_owner_fetched_at" in indexes()
+    finally:
+        engine.dispose()

@@ -51,6 +51,8 @@ class CapturedSource(UUIDPrimaryKeyMixin, Base):
         ),
         CheckConstraint("status = 'captured' OR reason IS NOT NULL", name="reason_required"),
         Index("ix_captured_sources_owner_task", "owner_id", "task_id"),
+        # Recent-source stats on the Browser Manager page (migration 0011).
+        Index("ix_captured_sources_owner_fetched_at", "owner_id", "fetched_at"),
     )
 
     run_id: Mapped[uuid.UUID] = mapped_column(
