@@ -24,6 +24,8 @@ import { ReportMarkdown } from "@/features/runs/report-markdown";
 import { RunClaims } from "@/features/runs/run-claims";
 import { runHref } from "@/features/runs/run-controls";
 import { ReportThread } from "@/features/runs/report-thread";
+import { RunChangesCard } from "@/features/runs/run-changes";
+import { RunSwitcher } from "@/features/runs/run-switcher";
 import { RunProgress, elapsed } from "@/features/runs/run-progress";
 import { RunSources } from "@/features/runs/run-sources";
 import { useTask } from "@/features/tasks/hooks";
@@ -44,13 +46,14 @@ function ReportPanel({ run, onCite }: { run: Run; onCite: (id: string) => void }
           : run.status === "cancelled"
             ? "This run was cancelled, so no report was written."
             : isTerminal(run.status)
-            ? "This run has no report."
-            : "The report appears here when the run finishes."}
+              ? "This run has no report."
+              : "The report appears here when the run finishes."}
       </p>
     );
   }
   if (report.isPending) return <Skeleton className="h-48 w-full" />;
-  if (report.isError) return <p className="text-sm text-destructive">{errorMessage(report.error)}</p>;
+  if (report.isError)
+    return <p className="text-sm text-destructive">{errorMessage(report.error)}</p>;
   const r = report.data;
   return (
     <article aria-label="Report" className="space-y-4">
@@ -111,14 +114,32 @@ function CompletedSummary({ run, connection }: { run: Run; connection: Connectio
   );
 }
 
-export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
+const TABS: readonly Tab[] = ["report", "sources", "claims"];
+
+export function RunView({
+  taskId,
+  runId,
+  initialTab,
+  initialSource,
+}: {
+  taskId: string;
+  runId: string;
+  /** From `?tab=`: open this tab first (used by links from another run's change summary). */
+  initialTab?: string | null;
+  /** From `?source=S3`: highlight this source. */
+  initialSource?: string | null;
+}) {
   const router = useRouter();
   const connection = useRunEvents(runId);
   const run = useRun(runId, connection === "polling");
   const task = useTask(taskId);
   const again = useStartRun(taskId);
-  const [tab, setTab] = useState<Tab | null>(null);
-  const [highlight, setHighlight] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab | null>(
+    TABS.includes(initialTab as Tab) ? (initialTab as Tab) : null,
+  );
+  const [highlight, setHighlight] = useState<string | null>(
+    initialSource && /^S[1-9][0-9]*$/.test(initialSource) ? initialSource : null,
+  );
   const panels = useRef<HTMLDivElement>(null);
   useStaggerIn(panels, [run.isSuccess], ":scope > *");
 
@@ -154,27 +175,33 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
       <PageHeader
         title={task.data ? `Run · ${task.data.title}` : "Run"}
         description={`Started ${formatDateTime(r.started_at ?? r.created_at)} · plan version ${r.plan_version}`}
-        breadcrumb={{ href: `/research/${taskId}`, label: task.data?.title ?? "Research task" }}
+        breadcrumb={{
+          href: `/research/${taskId}`,
+          label: task.data?.title ?? "Research task",
+        }}
         actions={
-          isTerminal(r.status) ? (
-            <Button
-              variant="outline"
-              disabled={again.isPending}
-              onClick={() =>
-                again.mutate(undefined, {
-                  onSuccess: (next) => router.push(runHref(taskId, next.id)),
-                })
-              }
-            >
-              <Play /> {again.isPending ? "Starting…" : "Run again"}
-            </Button>
-          ) : (
-            <CancelRunButton
-              runId={r.id}
-              taskId={taskId}
-              scheduled={!!task.data?.schedule_interval_minutes}
-            />
-          )
+          <>
+            <RunSwitcher taskId={taskId} runId={r.id} />
+            {isTerminal(r.status) ? (
+              <Button
+                variant="outline"
+                disabled={again.isPending}
+                onClick={() =>
+                  again.mutate(undefined, {
+                    onSuccess: (next) => router.push(runHref(taskId, next.id)),
+                  })
+                }
+              >
+                <Play /> {again.isPending ? "Starting…" : "Run again"}
+              </Button>
+            ) : (
+              <CancelRunButton
+                runId={r.id}
+                taskId={taskId}
+                scheduled={!!task.data?.schedule_interval_minutes}
+              />
+            )}
+          </>
         }
       />
       {again.isError ? (
@@ -204,14 +231,13 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
                 <TabsTrigger value="report">
                   <FileText className="size-3.5" aria-hidden /> Report
                 </TabsTrigger>
-                <TabsTrigger value="sources">
-                  Sources ({r.sources.captured ?? 0})
-                </TabsTrigger>
+                <TabsTrigger value="sources">Sources ({r.sources.captured ?? 0})</TabsTrigger>
                 <TabsTrigger value="claims">
                   <ListChecks className="size-3.5" aria-hidden /> Claims ({r.claims.supported})
                 </TabsTrigger>
               </TabsList>
-              <TabsContent value="report">
+              <TabsContent value="report" className="space-y-4">
+                {completed ? <RunChangesCard runId={r.id} taskId={taskId} onCite={cite} /> : null}
                 <ReportPanel run={r} onCite={cite} />
               </TabsContent>
               <TabsContent value="sources">
