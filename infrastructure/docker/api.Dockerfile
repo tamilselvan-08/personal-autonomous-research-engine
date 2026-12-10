@@ -28,6 +28,8 @@ CMD ["arq", "app.worker.WorkerSettings"]
 
 # --- api (default target, last stage): no browser -------------------------------------------
 FROM base AS api
+# A Unicode font for PDF report exports (app/export/pdf.py looks for DejaVu Sans).
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core     && rm -rf /var/lib/apt/lists/*
 USER pare
 
 EXPOSE 8000

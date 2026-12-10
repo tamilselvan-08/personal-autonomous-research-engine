@@ -23,6 +23,8 @@ dependencies = [
     "protego>=0.7,<0.8",
     "tldextract>=5.4,<6",
     "trafilatura>=2.4,<3",
+    "python-docx>=1.2,<2",
+    "reportlab>=4.4,<5",
 ]
 
 [project.optional-dependencies]

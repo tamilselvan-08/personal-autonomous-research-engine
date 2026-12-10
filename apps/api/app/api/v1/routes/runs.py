@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.api.deps import AppSettings, CurrentUser, DbSession, Pagination
@@ -29,7 +29,14 @@ from app.models import TaskRun
 from app.schemas.common import ErrorResponse, Page
 from app.schemas.run import ClaimOut, ReportOut, RunOut, RunSummaryOut, SourceOut
 from app.schemas.task import ScheduleIn, TaskOut
-from app.services import run_query_service, run_service, schedule_service, task_service
+from app.services import (
+    report_export_service,
+    run_query_service,
+    run_service,
+    schedule_service,
+    task_service,
+)
+from app.services.report_export_service import ExportFormat
 
 router = APIRouter(
     tags=["runs"],
@@ -148,6 +155,40 @@ def list_claims(
 )
 def get_report(run_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ReportOut:
     return run_query_service.get_report(db, user.id, run_id)
+
+
+@router.get(
+    "/runs/{run_id}/report/export",
+    summary="Download the run's report as PDF, Word, CSV, Markdown or JSON",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {media: {} for media in report_export_service.MEDIA_TYPES.values()},
+            "description": "The report file, as an attachment.",
+        },
+        422: {"model": ErrorResponse},
+    },
+)
+def export_report(
+    run_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+    format: Annotated[ExportFormat, Query(description="pdf, docx, csv, md or json")],
+) -> Response:
+    """The Markdown export is the stored report as is; PDF and Word are rendered from it
+    (text escaped, only http(s) links); CSV and JSON add the verified claims. CSV cells that
+    would run as spreadsheet formulas are neutralised."""
+    file = report_export_service.export_report(db, settings, user.id, run_id, format)
+    return Response(
+        content=file.content,
+        media_type=file.media_type,
+        headers={
+            "Content-Disposition": file.content_disposition(),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 # --- live status (SSE) ----------------------------------------------------------------------------

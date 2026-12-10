@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     fetch_allowed_ports: Annotated[list[int], NoDecode] = [80, 443]
     robots_cache_seconds: int = Field(default=3600, ge=60, le=86400)
     fetch_user_agent: str = "PAREBot/0.1 (personal research engine)"
+    # Report export: a Unicode TrueType font for PDFs (a "-Bold.ttf" sibling is used if
+    # present). Unset: DejaVu Sans or Arial if installed, else reportlab's bundled Vera.
+    pdf_font_path: str | None = None
     # Product token matched against robots.txt User-agent lines.
     robots_product_name: str = "PAREBot"
 
