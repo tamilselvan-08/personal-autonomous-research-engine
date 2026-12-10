@@ -443,7 +443,9 @@ def test_events_stream_over_real_http(
             if first_event_at is None and "event: run" in body:
                 first_event_at = time.monotonic() - started
     total = time.monotonic() - started
-    assert first_event_at is not None and first_event_at < 1.5  # sent at once, not buffered
     assert total >= 2.5  # the stream stayed open until its time limit
+    # Sent at once, not buffered until the stream closed (relative, so a loaded machine's
+    # slow start doesn't fail it).
+    assert first_event_at is not None and first_event_at < total - 1.0
     assert [name for name, _ in _events(body)] == ["run", "timeout"]
     assert run_routes._streams == {}
