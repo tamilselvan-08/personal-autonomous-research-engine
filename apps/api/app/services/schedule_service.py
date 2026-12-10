@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import AppError, NotFoundError
+from app.core.errors import AppError, ConflictError, NotFoundError
 from app.models import ResearchTask
 from app.models.enums import RunTrigger
 from app.schemas.task import ScheduleIn
@@ -50,6 +50,7 @@ def next_slot(current: datetime, interval_minutes: int, now: datetime) -> dateti
 def _stop(db: Session, task: ResearchTask, reason: str, details: dict | None = None) -> None:
     task.schedule_interval_minutes = None
     task.next_run_at = None
+    task.schedule_paused_at = None
     audit_service.record(
         db,
         actor_id=None,
@@ -68,6 +69,7 @@ def _process(db: Session, settings: Settings, task_id: uuid.UUID, now: datetime)
             ResearchTask.id == task_id,
             ResearchTask.next_run_at.is_not(None),
             ResearchTask.next_run_at <= now,
+            ResearchTask.schedule_paused_at.is_(None),
         )
         .with_for_update(of=ResearchTask, skip_locked=True)
     )
@@ -109,7 +111,11 @@ def enqueue_due_schedules(
     now = now or run_service.utcnow()
     due = db.scalars(
         select(ResearchTask.id)
-        .where(ResearchTask.next_run_at.is_not(None), ResearchTask.next_run_at <= now)
+        .where(
+            ResearchTask.next_run_at.is_not(None),
+            ResearchTask.next_run_at <= now,
+            ResearchTask.schedule_paused_at.is_(None),
+        )
         .order_by(ResearchTask.next_run_at)
         .limit(settings.schedule_batch_size)
     ).all()
@@ -164,6 +170,7 @@ def set_schedule(
     task.next_run_at = data.start_at or now + timedelta(minutes=data.interval_minutes)
     task.max_runs = data.max_runs
     task.runs_completed = 0
+    task.schedule_paused_at = None
     audit_service.record(
         db,
         actor_id=owner_id,
@@ -181,6 +188,7 @@ def clear_schedule(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID) -> Rese
     if task.schedule_interval_minutes is not None:
         task.schedule_interval_minutes = None
         task.next_run_at = None
+        task.schedule_paused_at = None
         audit_service.record(
             db,
             actor_id=owner_id,
@@ -188,6 +196,55 @@ def clear_schedule(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID) -> Rese
             entity_type="research_task",
             entity_id=task.id,
             data={},
+        )
+    db.commit()
+    return task
+
+
+def _scheduled_for_update(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID) -> ResearchTask:
+    task = _owned_for_update(db, owner_id, task_id)
+    if task.schedule_interval_minutes is None:
+        db.rollback()
+        raise ConflictError("This research task has no schedule.", code="NO_SCHEDULE")
+    return task
+
+
+def pause_schedule(
+    db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, now: datetime | None = None
+) -> ResearchTask:
+    """Stop queuing scheduled runs, keeping the interval, max_runs and the run count."""
+    task = _scheduled_for_update(db, owner_id, task_id)
+    if task.schedule_paused_at is None:
+        task.schedule_paused_at = now or run_service.utcnow()
+        audit_service.record(
+            db,
+            actor_id=owner_id,
+            action="task.schedule_paused",
+            entity_type="research_task",
+            entity_id=task.id,
+            data={},
+        )
+    db.commit()
+    return task
+
+
+def resume_schedule(
+    db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, now: datetime | None = None
+) -> ResearchTask:
+    """Start the schedule again. The next run is one interval from now: a long pause never
+    causes a burst of catch-up runs."""
+    now = now or run_service.utcnow()
+    task = _scheduled_for_update(db, owner_id, task_id)
+    if task.schedule_paused_at is not None:
+        task.schedule_paused_at = None
+        task.next_run_at = now + timedelta(minutes=task.schedule_interval_minutes or 0)
+        audit_service.record(
+            db,
+            actor_id=owner_id,
+            action="task.schedule_resumed",
+            entity_type="research_task",
+            entity_id=task.id,
+            data={"next_run_at": task.next_run_at.isoformat()},
         )
     db.commit()
     return task

@@ -106,3 +106,34 @@ def check_report(
     for v in violations:
         unique.setdefault((v.code, v.detail), v)
     return list(unique.values())
+
+
+# --- run-to-run change summaries ----------------------------------------------------------------
+
+CHANGE_ID = re.compile(r"\[([SP])([1-9][0-9]*)\]")
+_CHANGE_LIKE = re.compile(r"[\[(]\s*[SsPp]\s*[0-9][^\])\n]{0,40}[\])]")
+
+
+def check_change_summary(lines: list[str], latest: set[int], previous: set[int]) -> list[Violation]:
+    """Each line of a change summary must cite at least one id, ``[Sn]`` for a source of the
+    latest run and ``[Pn]`` for a source of the previous run, and only ids the diff names.
+    No links of any kind are allowed."""
+    violations: list[Violation] = []
+    for line in lines:
+        for token in _CHANGE_LIKE.findall(line):
+            if not CHANGE_ID.fullmatch(token):
+                violations.append(Violation("MALFORMED_CITATION", token))
+        ids = CHANGE_ID.findall(line)
+        for kind, number in ids:
+            if int(number) not in (latest if kind == "S" else previous):
+                violations.append(Violation("UNRESOLVED_CITATION", f"[{kind}{number}]"))
+        if not ids:
+            violations.append(Violation("UNCITED_FINDING", line[:200]))
+        for link in _links(line):
+            violations.append(Violation("FORBIDDEN_LINK", link or "(empty link)"))
+        for match in _DANGEROUS_SCHEME.findall(line):
+            violations.append(Violation("FORBIDDEN_LINK", match))
+    unique: dict[tuple[str, str], Violation] = {}
+    for v in violations:
+        unique.setdefault((v.code, v.detail), v)
+    return list(unique.values())

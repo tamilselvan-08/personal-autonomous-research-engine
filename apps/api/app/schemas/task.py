@@ -146,6 +146,7 @@ class TaskOut(ORMModel):
     next_run_at: datetime | None = None
     max_runs: int | None = None
     runs_completed: int = 0
+    schedule_paused_at: datetime | None = None
 
 
 SCHEDULE_MIN_MINUTES = 15
@@ -200,6 +201,19 @@ class ActivityOut(ORMModel):
     entity_id: uuid.UUID | None
     data: dict[str, Any]
     created_at: datetime
+
+
+class TaskTitleIn(BaseModel):
+    """Rename a task. Allowed in every status: a title is a label, not part of the plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=TITLE_MAX)
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: str) -> str:
+        return _clean_title(value)
 
 
 class TaskProjectIn(BaseModel):

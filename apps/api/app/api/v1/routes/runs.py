@@ -34,12 +34,14 @@ from app.schemas.run import (
     ClaimOut,
     ReportMessageOut,
     ReportOut,
+    RunChangesOut,
     RunOut,
     RunSummaryOut,
     SourceOut,
 )
 from app.schemas.task import ScheduleIn, TaskOut
 from app.services import (
+    change_service,
     followup_service,
     report_export_service,
     run_query_service,
@@ -401,6 +403,16 @@ async def run_events(
         raise
 
 
+@router.get(
+    "/runs/{run_id}/changes",
+    response_model=RunChangesOut,
+    responses={404: {"model": ErrorResponse}},
+    summary="What changed since the previous completed run of the same task",
+)
+def get_changes(run_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
+    return change_service.get_changes(db, user.id, run_id)
+
+
 # --- schedules ----------------------------------------------------------------------------------
 
 
@@ -415,6 +427,26 @@ def set_schedule(
 ) -> TaskOut:
     task = schedule_service.set_schedule(db, settings, user.id, task_id, data)
     return task_service.to_out(task)
+
+
+@router.post(
+    "/tasks/{task_id}/schedule/pause",
+    response_model=TaskOut,
+    responses={409: {"model": ErrorResponse}},
+    summary="Pause the schedule (keeps its interval and run limit)",
+)
+def pause_schedule(task_id: uuid.UUID, user: CurrentUser, db: DbSession) -> TaskOut:
+    return task_service.to_out(schedule_service.pause_schedule(db, user.id, task_id))
+
+
+@router.post(
+    "/tasks/{task_id}/schedule/resume",
+    response_model=TaskOut,
+    responses={409: {"model": ErrorResponse}},
+    summary="Resume a paused schedule; the next run is one interval from now",
+)
+def resume_schedule(task_id: uuid.UUID, user: CurrentUser, db: DbSession) -> TaskOut:
+    return task_service.to_out(schedule_service.resume_schedule(db, user.id, task_id))
 
 
 @router.delete("/tasks/{task_id}/schedule", response_model=TaskOut, summary="Stop the schedule")

@@ -551,3 +551,30 @@ def test_0012_report_messages_upgrade_and_downgrade(scratch_url: str) -> None:
         assert state()[0]
     finally:
         engine.dispose()
+
+
+def test_0013_and_0014_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+
+    def state() -> tuple[bool, bool]:
+        with engine.connect() as conn:
+            insp = inspect(conn)
+            paused = "schedule_paused_at" in {c["name"] for c in insp.get_columns("research_tasks")}
+            return paused, insp.has_table("run_changes")
+
+    try:
+        assert state() == (True, True)
+        command.downgrade(cfg, "0013")
+        assert state() == (True, False)
+        with engine.connect() as conn:
+            assert not conn.execute(
+                text("SELECT 1 FROM pg_proc WHERE proname = 'run_changes_guard'")
+            ).first()
+        command.downgrade(cfg, "0012")
+        assert state() == (False, False)
+        command.upgrade(cfg, "head")
+        assert state() == (True, True)
+    finally:
+        engine.dispose()

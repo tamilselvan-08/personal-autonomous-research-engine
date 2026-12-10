@@ -49,6 +49,8 @@ def report_reply(messages: list[dict]) -> str:
     data = _payload(messages)
     if "question" in data:
         return followup_reply(data)
+    if "changes" in data:
+        return changes_reply(data["changes"])
     findings = data.get("findings") or []
     entities = {f.get("entity") for f in findings}
     by_field: dict[str, list[str]] = {}
@@ -85,3 +87,29 @@ def followup_reply(data: dict) -> str:
     return json.dumps(
         {"answer": "The captured sources don't answer this question.", "answerable": False}
     )
+
+
+def changes_reply(diff: dict) -> str:
+    """A changes-v1 summary built only from the diff's own items and ids."""
+    bullets = []
+    labels = {
+        "new_sources": "new source(s)",
+        "removed_sources": "source(s) no longer found",
+        "changed_sources": "source(s) whose page changed",
+        "new_values": "newly verified value(s)",
+        "changed_values": "changed value(s)",
+        "removed_values": "value(s) no longer verified",
+    }
+    for kind, label in labels.items():
+        items = diff.get(kind) or []
+        if not items:
+            continue
+        ids = []
+        for item in items[:6]:
+            ref = item.get("id") or item.get("previous_id")
+            if ref and f"[{ref}]" not in ids:
+                ids.append(f"[{ref}]")
+        bullets.append(f"{len(items)} {label} " + "".join(ids) + ".")
+    if not bullets:
+        return json.dumps({"headline": "Nothing changed.", "bullets": ["Nothing changed."]})
+    return json.dumps({"headline": bullets[0], "bullets": bullets})

@@ -55,7 +55,13 @@ from app.fetch.fetcher import FetchOutcome, PageFetcher
 from app.fetch.robots import RobotsCache
 from app.models.enums import ModelRole, SourceStatus
 from app.search.searxng import SearxngClient
-from app.services import report_service, run_service, schedule_service, source_service
+from app.services import (
+    change_service,
+    report_service,
+    run_service,
+    schedule_service,
+    source_service,
+)
 from app.services.ai_service import get_ai_service
 from app.services.extraction_prompt import ExtractionReply, build_extraction_prompt
 from app.services.report_prompt import ReportDraft, build_report_prompt
@@ -566,6 +572,15 @@ STEP_HANDLERS: dict[str, StepHandler] = {
 # --- the job --------------------------------------------------------------------------------
 
 
+async def _record_changes(ctx: dict[str, Any], run_id: uuid.UUID) -> None:
+    """Store what changed since the previous completed run. The run is already complete, so
+    nothing here can fail it: errors are only logged."""
+    try:
+        await _db(ctx, change_service.generate, ctx["ai"], ctx["settings"], run_id)
+    except Exception:
+        logger.exception("run change summary failed", extra={"run_id": str(run_id)})
+
+
 async def execute_run(ctx: dict[str, Any], run_id: str) -> str:
     """Work on one run. Returns a short outcome string (stored by ARQ as the job result)."""
     settings: Settings = ctx["settings"]
@@ -620,6 +635,7 @@ async def execute_run(ctx: dict[str, Any], run_id: str) -> str:
             work.cancel()
         await work
         logger.info("run completed", extra={"run_id": run_id, "attempt": run.attempt})
+        await _record_changes(ctx, rid)
         return "completed"
     except asyncio.CancelledError:
         if not cancelled:

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -119,3 +119,28 @@ class AskIn(BaseModel):
 class AskOut(BaseModel):
     question: ReportMessageOut
     answer: ReportMessageOut
+
+
+class PreviousRunOut(BaseModel):
+    id: uuid.UUID
+    finished_at: datetime | None
+
+
+class ChangeSourceOut(BaseModel):
+    url: str
+    title: str
+
+
+class RunChangesOut(BaseModel):
+    """What changed since the previous completed run. ``S<n>`` ids are sources of this run,
+    ``P<n>`` ids sources of the previous run. ``summary_markdown`` is the optional AI summary
+    (it passed the change guard); ``diff`` is PARE's own comparison."""
+
+    run_id: uuid.UUID
+    previous_run: PreviousRunOut
+    counts: dict[str, int]
+    diff: dict[str, Any]
+    summary_markdown: str | None
+    model_identifier: str | None
+    sources: dict[str, ChangeSourceOut]
+    previous_sources: dict[str, ChangeSourceOut]

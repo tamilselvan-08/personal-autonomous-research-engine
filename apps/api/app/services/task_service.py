@@ -43,6 +43,7 @@ def to_out(task: ResearchTask) -> TaskOut:
             "next_run_at": task.next_run_at,
             "max_runs": task.max_runs,
             "runs_completed": task.runs_completed,
+            "schedule_paused_at": task.schedule_paused_at,
         }
     )
 
@@ -132,6 +133,25 @@ def move_task(
                 "from_project_id": str(previous) if previous else None,
                 "to_project_id": str(project_id) if project_id else None,
             },
+        )
+        db.commit()
+        db.refresh(task)
+    return to_out(task)
+
+
+def rename_task(db: Session, owner_id: uuid.UUID, task_id: uuid.UUID, title: str) -> TaskOut:
+    """Change a task's title in any status. The request and plans are untouched."""
+    task = _get_owned(db, owner_id, task_id)
+    previous = task.title
+    if previous != title:
+        task.title = title
+        audit_service.record(
+            db,
+            actor_id=owner_id,
+            action="task.renamed",
+            entity_type="research_task",
+            entity_id=task.id,
+            data={"from": previous, "to": title},
         )
         db.commit()
         db.refresh(task)

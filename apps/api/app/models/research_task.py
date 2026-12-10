@@ -45,6 +45,10 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint("max_runs IS NULL OR max_runs >= 1", name="max_runs"),
         CheckConstraint("runs_completed >= 0", name="runs_completed"),
+        CheckConstraint(
+            "schedule_paused_at IS NULL OR schedule_interval_minutes IS NOT NULL",
+            name="schedule_paused",
+        ),
         Index(
             "ix_research_tasks_next_run_at",
             "next_run_at",
@@ -82,5 +86,9 @@ class ResearchTask(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     max_runs: Mapped[int | None] = mapped_column(Integer, nullable=True)
     runs_completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Set while the user has paused the schedule (migration 0013); the sweep skips it.
+    schedule_paused_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     project: Mapped[Project | None] = relationship(lazy="joined")

@@ -14,6 +14,7 @@ from app.schemas.task import (
     TaskSort,
     TaskStats,
     TaskStatusOut,
+    TaskTitleIn,
     TaskUpdate,
 )
 from app.services import audit_service, task_service
@@ -89,6 +90,16 @@ def get_task_status(task_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Tas
 )
 def update_task(task_id: uuid.UUID, data: TaskUpdate, user: CurrentUser, db: DbSession) -> TaskOut:
     return task_service.update_task(db, user.id, task_id, data)
+
+
+@router.put(
+    "/{task_id}/title",
+    response_model=TaskOut,
+    responses={422: {"model": ErrorResponse}},
+    summary="Rename a research task, in any status",
+)
+def rename_task(task_id: uuid.UUID, data: TaskTitleIn, user: CurrentUser, db: DbSession) -> TaskOut:
+    return task_service.rename_task(db, user.id, task_id, data.title)
 
 
 @router.put(
