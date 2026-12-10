@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, ListChecks, Play, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ChevronDown, FileText, ListChecks, Play, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  type Connection,
   isTerminal,
   useRun,
   useRunEvents,
@@ -22,12 +23,13 @@ import { ReportExportMenu } from "@/features/runs/report-export";
 import { ReportMarkdown } from "@/features/runs/report-markdown";
 import { RunClaims } from "@/features/runs/run-claims";
 import { runHref } from "@/features/runs/run-controls";
-import { RunProgress } from "@/features/runs/run-progress";
+import { ReportThread } from "@/features/runs/report-thread";
+import { RunProgress, elapsed } from "@/features/runs/run-progress";
 import { RunSources } from "@/features/runs/run-sources";
 import { useTask } from "@/features/tasks/hooks";
 import { ApiError, errorMessage } from "@/lib/api-client";
-import { useStaggerIn } from "@/lib/motion";
-import { formatDateTime } from "@/lib/utils";
+import { useEnter, useStaggerIn } from "@/lib/motion";
+import { cn, formatDateTime } from "@/lib/utils";
 import type { Run } from "@/types/api";
 
 type Tab = "report" | "sources" | "claims";
@@ -65,7 +67,47 @@ function ReportPanel({ run, onCite }: { run: Run; onCite: (id: string) => void }
         citable={new Set(r.sources.map((s) => s.id))}
         onCite={onCite}
       />
+      {run.status === "completed" ? <ReportThread runId={run.id} onCite={onCite} /> : null}
     </article>
+  );
+}
+
+/** A finished run's details folded into one line, so the report comes first. */
+function CompletedSummary({ run, connection }: { run: Run; connection: Connection }) {
+  const [open, setOpen] = useState(false);
+  const details = useRef<HTMLDivElement>(null);
+  useEnter(details, [open]);
+  const took = elapsed(run, new Date());
+  const sources = run.sources.captured ?? 0;
+  return (
+    <div className="space-y-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="run-details"
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-2 rounded-full border bg-card px-3.5 py-1.5 text-sm shadow-card transition-colors hover:bg-muted"
+      >
+        <CheckCircle2 className="size-4 text-success" aria-hidden />
+        <span>
+          Completed{took ? ` in ${took}` : ""} · {sources} {sources === 1 ? "source" : "sources"} ·{" "}
+          {run.claims.supported} verified {run.claims.supported === 1 ? "value" : "values"}
+        </span>
+        <ChevronDown
+          className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+      {open ? (
+        <div ref={details} id="run-details">
+          <Card>
+            <CardContent>
+              <RunProgress run={run} connection={connection} />
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -101,6 +143,7 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
 
   const r = run.data;
   const active: Tab = tab ?? (r.report_id ? "report" : "sources");
+  const completed = r.status === "completed";
   const cite = (id: string) => {
     setTab("sources");
     setHighlight(id);
@@ -140,12 +183,19 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
         </p>
       ) : null}
 
-      <div ref={panels} className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-        <Card className="h-fit lg:sticky lg:top-4">
-          <CardContent>
-            <RunProgress run={r} connection={connection} />
-          </CardContent>
-        </Card>
+      <div
+        ref={panels}
+        className={cn("grid gap-6", !completed && "lg:grid-cols-[20rem_minmax(0,1fr)]")}
+      >
+        {completed ? (
+          <CompletedSummary run={r} connection={connection} />
+        ) : (
+          <Card className="h-fit lg:sticky lg:top-4">
+            <CardContent>
+              <RunProgress run={r} connection={connection} />
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="min-w-0">
           <CardContent>

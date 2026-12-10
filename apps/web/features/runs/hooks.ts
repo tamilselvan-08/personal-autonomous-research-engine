@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { TERMINAL_RUN_STATUSES } from "@/features/runs/labels";
 import { api, queryKeys } from "@/lib/api";
-import type { ClaimFilter, Run, ScheduleInput } from "@/types/api";
+import type { ClaimFilter, ReportMessage, Run, ScheduleInput } from "@/types/api";
 
 const PAGE_SIZE = 50;
 /** After this many stream errors in a row, stop reconnecting and poll instead. */
@@ -69,6 +69,15 @@ export function useRunReport(runId: string, reportId: string | null | undefined)
     queryFn: () => api.runs.report(runId),
     enabled: !!reportId,
     retry: false,
+  });
+}
+
+/** The report's follow-up thread (only for a completed run with a report). */
+export function useReportMessages(runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.runMessages(runId),
+    queryFn: () => api.runs.messages(runId),
+    enabled,
   });
 }
 
@@ -226,4 +235,18 @@ export function useRunEvents(runId: string, enabled = true): Connection {
   }, [enabled, qc, runId]);
 
   return connection;
+}
+
+/** Ask a follow-up question; both turns are appended to the thread on success. */
+export function useAskFollowUp(runId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (question: string) => api.runs.ask(runId, question),
+    onSuccess: ({ question, answer }) =>
+      qc.setQueryData<ReportMessage[]>(queryKeys.runMessages(runId), (old) => [
+        ...(old ?? []),
+        question,
+        answer,
+      ]),
+  });
 }

@@ -8,6 +8,7 @@ import type {
   ResearchTask,
   Run,
   RunClaim,
+  ReportMessage,
   RunReport,
   RunSource,
   RunSummary,
@@ -168,6 +169,20 @@ const json = (body: unknown, status = 200) =>
 export const errorJson = (status: number, code: string, message: string, details = {}) =>
   json({ error: { code, message, details, request_id: null } }, status);
 
+export function makeMessage(over: Partial<ReportMessage> = {}): ReportMessage {
+  return {
+    id: "m1",
+    run_id: "r1",
+    role: "user",
+    content_markdown: "Which startup raised the most?",
+    cited_numbers: [],
+    sources: [],
+    model_identifier: null,
+    created_at: "2026-12-10T10:05:00Z",
+    ...over,
+  };
+}
+
 export interface FakeState {
   task: ResearchTask;
   run: Run;
@@ -175,6 +190,8 @@ export interface FakeState {
   start?: () => Promise<Response>;
   approve?: () => Promise<Response>;
   reviewStarted?: boolean;
+  messages: ReportMessage[];
+  ask?: (question: string) => Promise<Response>;
   exportFile?: (format: string) => Promise<Response>;
 }
 
@@ -184,6 +201,7 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
     task: APPROVED_TASK,
     run: makeRun(),
     runs: [],
+    messages: [],
     ...initial,
   };
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -248,6 +266,22 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
           },
         }),
       );
+    }
+    if (path === "/runs/r1/messages") return json(state.messages);
+    if (path === "/runs/r1/ask" && method === "POST") {
+      if (state.ask) return state.ask(JSON.parse(String(init?.body)).question as string);
+      const question = JSON.parse(String(init?.body)).question as string;
+      const n = state.messages.length;
+      const q = makeMessage({ id: `m${n + 1}`, role: "user", content_markdown: question });
+      const a = makeMessage({
+        id: `m${n + 2}`,
+        role: "assistant",
+        content_markdown: "Acme raised $12M in its Series A [S2].",
+        cited_numbers: [2],
+        sources: [{ id: "S2", url: "https://beta.example/news", title: "Beta raises" }],
+      });
+      state.messages = [...state.messages, q, a];
+      return json({ question: q, answer: a });
     }
     if (path === "/runs/r1/report")
       return state.run.report_id

@@ -1,10 +1,12 @@
 import { apiRequest, buildUrl } from "@/lib/api-client";
 import type {
   Activity,
+  AskResult,
   BrowserStatus,
   ClaimFilter,
   Run,
   RunClaim,
+  ReportMessage,
   RunReport,
   RunSource,
   RunSummary,
@@ -97,6 +99,12 @@ export const api = {
     update: (id: string, input: Partial<TaskInput>) =>
       apiRequest<ResearchTask>(`/tasks/${id}`, { method: "PATCH", body: input }),
     remove: (id: string) => apiRequest<void>(`/tasks/${id}`, { method: "DELETE" }),
+    /** File a task in a project (or none, with null). Allowed in every status. */
+    move: (id: string, projectId: string | null) =>
+      apiRequest<ResearchTask>(`/tasks/${id}/project`, {
+        method: "PUT",
+        body: { project_id: projectId },
+      }),
     stats: () => apiRequest<TaskStats>("/tasks/stats"),
     recentActivity: (limit = 8) =>
       apiRequest<Activity[]>("/tasks/recent-activity", { query: { limit } }),
@@ -221,6 +229,9 @@ export const api = {
     clearSchedule: (taskId: string) =>
       apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "DELETE" }),
     cancel: (runId: string) => apiRequest<Run>(`/runs/${runId}/cancel`, { method: "POST" }),
+    messages: (runId: string) => apiRequest<ReportMessage[]>(`/runs/${runId}/messages`),
+    ask: (runId: string, question: string) =>
+      apiRequest<AskResult>(`/runs/${runId}/ask`, { method: "POST", body: { question } }),
   },
   browser: {
     status: (windowHours = 24) =>
@@ -262,6 +273,7 @@ export const queryKeys = {
   runSources: (runId: string) => ["runs", runId, "sources"] as const,
   runClaims: (runId: string, status: string) => ["runs", runId, "claims", status] as const,
   runReport: (runId: string) => ["runs", runId, "report"] as const,
+  runMessages: (runId: string) => ["runs", runId, "messages"] as const,
   browserStatus: (windowHours: number) => ["browser", "status", windowHours] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,

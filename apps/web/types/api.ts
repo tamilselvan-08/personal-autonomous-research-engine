@@ -789,6 +789,23 @@ export interface CitedSource {
   title: string | null;
 }
 
+/** One turn of a report's follow-up thread. Answers passed the Citation Guard. */
+export interface ReportMessage {
+  id: string;
+  run_id: string;
+  role: "user" | "assistant";
+  content_markdown: string;
+  cited_numbers: number[];
+  sources: CitedSource[];
+  model_identifier: string | null;
+  created_at: string;
+}
+
+export interface AskResult {
+  question: ReportMessage;
+  answer: ReportMessage;
+}
+
 export interface RunReport {
   id: string;
   run_id: string;
