@@ -49,7 +49,8 @@ describe("New Research", () => {
     const fetchMock = fakeApi();
     const user = userEvent.setup();
     render(<NewResearch />, { wrapper: makeWrapper() });
-    await user.type(screen.getByLabelText("Research request"), REQUEST);
+    await user.click(screen.getByLabelText("Research request"));
+    await user.paste(REQUEST);
     await user.click(screen.getByRole("button", { name: "Create research plan" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/research/t9?plan=1"));
     const body = created(fetchMock);
@@ -65,7 +66,8 @@ describe("New Research", () => {
     const often = screen.getByRole("radiogroup", { name: "How often" });
     await user.click(within(often).getByRole("radio", { name: "Every 6 hours" }));
     await user.click(screen.getByRole("radio", { name: "Keep running" }));
-    await user.type(screen.getByLabelText("Research request"), REQUEST);
+    await user.click(screen.getByLabelText("Research request"));
+    await user.paste(REQUEST);
     await user.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() => expect(push).toHaveBeenCalledWith("/research/t9?plan=1&every=360&runs=0"));
   });
@@ -74,7 +76,8 @@ describe("New Research", () => {
     const fetchMock = fakeApi();
     const user = userEvent.setup();
     render(<NewResearch />, { wrapper: makeWrapper() });
-    await user.type(screen.getByLabelText("Research request"), REQUEST);
+    await user.click(screen.getByLabelText("Research request"));
+    await user.paste(REQUEST);
     const advanced = screen.getByText(/Advanced options/).closest("details") as HTMLDetailsElement;
     await user.click(screen.getByText(/Advanced options/));
     await user.type(screen.getByLabelText(/Target count/), "0");
