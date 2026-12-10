@@ -16,11 +16,19 @@ import {
 import { cn, formatDateTime } from "@/lib/utils";
 import type { Run } from "@/types/api";
 
-export type StepState = "done" | "current" | "failed" | "pending";
+export type StepState = "done" | "current" | "failed" | "cancelled" | "pending";
+
+/** The step a cancelled run stopped in: the first one it hadn't finished (none if it was
+ * cancelled before it started). */
+function stoppedStep(run: Run): RunStep | undefined {
+  if (!run.started_at) return undefined;
+  return RUN_STEPS.find((s) => !run.completed_steps.includes(s));
+}
 
 export function stepState(run: Run, step: RunStep): StepState {
   if (run.completed_steps.includes(step)) return "done";
   if (run.status === "failed" && run.current_step === step) return "failed";
+  if (run.status === "cancelled" && stoppedStep(run) === step) return "cancelled";
   if (run.status === "running" && run.current_step === step) return "current";
   return "pending";
 }
@@ -38,6 +46,7 @@ function StepIcon({ state }: { state: StepState }) {
   if (state === "done") return <Check className={cn(cls, "text-success")} aria-hidden />;
   if (state === "current") return <Loader2 className={cn(cls, "animate-spin text-info")} aria-hidden />;
   if (state === "failed") return <X className={cn(cls, "text-destructive")} aria-hidden />;
+  if (state === "cancelled") return <X className={cn(cls, "text-muted-foreground")} aria-hidden />;
   return <Circle className={cn(cls, "text-muted-foreground/50")} aria-hidden />;
 }
 
@@ -102,7 +111,15 @@ export function RunProgress({ run, connection }: { run: Run; connection: Connect
           {STOP_REASONS[run.stop_reason] ?? run.stop_reason}
         </p>
       ) : null}
-      {run.status === "failed" || run.error_code ? (
+      {run.status === "cancelled" ? (
+        <p className="flex gap-2 rounded-md bg-muted p-2 text-[13px] text-muted-foreground">
+          <X className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {run.started_at
+            ? "Cancelled by you. Pages read before that are kept; no report was written."
+            : "Cancelled by you before it started."}
+        </p>
+      ) : null}
+      {run.status === "failed" || (run.error_code && run.status !== "cancelled") ? (
         <div role="alert" className="space-y-1 rounded-md bg-destructive/10 p-2 text-[13px] text-destructive">
           <p className="font-medium">{run.error_code}</p>
           <p>{runError(run.error_code)}</p>

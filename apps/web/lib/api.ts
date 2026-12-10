@@ -1,6 +1,7 @@
 import { apiRequest, buildUrl } from "@/lib/api-client";
 import type {
   Activity,
+  BrowserStatus,
   ClaimFilter,
   Run,
   RunClaim,
@@ -219,6 +220,11 @@ export const api = {
       apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "PUT", body: input }),
     clearSchedule: (taskId: string) =>
       apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "DELETE" }),
+    cancel: (runId: string) => apiRequest<Run>(`/runs/${runId}/cancel`, { method: "POST" }),
+  },
+  browser: {
+    status: (windowHours = 24) =>
+      apiRequest<BrowserStatus>(`/browser/status?window_hours=${windowHours}`),
   },
   system: {
     ready: () => apiRequest<Readiness>("/health/ready"),
@@ -256,6 +262,7 @@ export const queryKeys = {
   runSources: (runId: string) => ["runs", runId, "sources"] as const,
   runClaims: (runId: string, status: string) => ["runs", runId, "claims", status] as const,
   runReport: (runId: string) => ["runs", runId, "report"] as const,
+  browserStatus: (windowHours: number) => ["browser", "status", windowHours] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,
 };

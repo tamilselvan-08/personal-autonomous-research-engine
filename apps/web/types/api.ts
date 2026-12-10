@@ -809,3 +809,65 @@ export interface ScheduleInput {
   max_runs?: number | null;
   start_at?: string | null;
 }
+
+// --- Browser Manager (GET /browser/status, migration 0011) ---------------------------------------
+
+export type SourceOutcome =
+  | "captured"
+  | "blocked"
+  | "robots_disallowed"
+  | "unsafe_url"
+  | "skipped"
+  | "failed";
+
+export interface WorkerHealth {
+  status: "online" | "offline" | "unknown";
+  last_seen_at: string | null;
+  jobs_ongoing: number | null;
+  queued_jobs: number | null;
+  detail: string;
+}
+
+export interface FetchConfig {
+  fetch_timeout_seconds: number;
+  fetch_max_bytes: number;
+  fetch_max_text_chars: number;
+  fetch_domain_interval_seconds: number;
+  fetch_allowed_ports: number[];
+  fetch_user_agent: string;
+  robots_cache_seconds: number;
+  search_results_per_query: number;
+  run_max_sources: number;
+  worker_max_jobs: number;
+  worker_job_timeout_seconds: number;
+  run_lease_seconds: number;
+  run_max_attempts: number;
+  run_cancel_check_seconds: number;
+}
+
+export interface DomainCooldown {
+  domain: string;
+  next_allowed_at: string;
+  seconds_remaining: number;
+}
+
+export interface DomainStats extends Record<SourceOutcome, number> {
+  domain: string;
+  total: number;
+  last_fetched_at: string;
+}
+
+export interface BrowserStatus {
+  generated_at: string;
+  worker: WorkerHealth;
+  runs: { queued: number; running: number };
+  config: FetchConfig;
+  cooldowns: DomainCooldown[];
+  recent: {
+    window_hours: number;
+    since: string;
+    totals: Record<SourceOutcome, number>;
+    truncated: boolean;
+    domains: DomainStats[];
+  };
+}

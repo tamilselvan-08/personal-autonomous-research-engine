@@ -16,6 +16,7 @@ import {
   useRunReport,
   useStartRun,
 } from "@/features/runs/hooks";
+import { CancelRunButton } from "@/features/runs/cancel-run";
 import { runError } from "@/features/runs/labels";
 import { ReportMarkdown } from "@/features/runs/report-markdown";
 import { RunClaims } from "@/features/runs/run-claims";
@@ -36,7 +37,9 @@ function ReportPanel({ run, onCite }: { run: Run; onCite: (id: string) => void }
       <p className="text-sm text-muted-foreground">
         {run.status === "failed"
           ? `No report was saved. ${runError(run.error_code) ?? ""}`
-          : isTerminal(run.status)
+          : run.status === "cancelled"
+            ? "This run was cancelled, so no report was written."
+            : isTerminal(run.status)
             ? "This run has no report."
             : "The report appears here when the run finishes."}
       </p>
@@ -115,7 +118,13 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
             >
               <Play /> {again.isPending ? "Starting…" : "Run again"}
             </Button>
-          ) : null
+          ) : (
+            <CancelRunButton
+              runId={r.id}
+              taskId={taskId}
+              scheduled={!!task.data?.schedule_interval_minutes}
+            />
+          )
         }
       />
       {again.isError ? (

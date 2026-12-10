@@ -210,6 +210,12 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
       return json(state.task);
     }
     if (path === "/tasks/t1") return json(state.task);
+    if (path === "/runs/r1/cancel" && method === "POST") {
+      if (state.run.status !== "queued" && state.run.status !== "running")
+        return errorJson(409, "RUN_NOT_CANCELLABLE", "This run already finished and can't be cancelled.");
+      state.run = { ...state.run, status: "cancelled", finished_at: "2026-12-10T10:01:00Z" };
+      return json(state.run);
+    }
     if (path === "/runs/r1") return json(state.run);
     if (path === "/runs/r1/sources") return json(page(SOURCES));
     if (path === "/runs/r1/claims") {

@@ -90,6 +90,17 @@ export function useStartRun(taskId: string) {
   });
 }
 
+/** Cancel a queued or running run. The returned snapshot replaces the cached run; the live
+ * stream then delivers the same `cancelled` status and closes. */
+export function useCancelRun(runId: string, taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runs.cancel(runId),
+    onSuccess: (run) => qc.setQueryData(queryKeys.run(run.id), run),
+    onSettled: () => invalidateTask(qc, taskId),
+  });
+}
+
 export function useSetSchedule(taskId: string) {
   const qc = useQueryClient();
   return useMutation({

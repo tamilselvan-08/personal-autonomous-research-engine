@@ -25,7 +25,7 @@ import { formatDateTime } from "@/lib/utils";
 import type { ResearchTask, RunSummary, TaskStatus } from "@/types/api";
 
 export const MIN_INTERVAL_MINUTES = 15;
-const RUNNABLE: ReadonlySet<TaskStatus> = new Set(["approved", "completed", "failed"]);
+const RUNNABLE: ReadonlySet<TaskStatus> = new Set(["approved", "completed", "failed", "cancelled"]);
 const ACTIVE: ReadonlySet<TaskStatus> = new Set(["queued", "running", "paused"]);
 
 export function RunStatusBadge({ status }: { status: string }) {
