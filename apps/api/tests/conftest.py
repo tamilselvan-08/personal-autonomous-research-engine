@@ -73,6 +73,7 @@ def _block_provider_network() -> Iterator[None]:
 
 API_ROOT = Path(__file__).resolve().parents[1]
 TABLES = [
+    "report_messages",
     "reports",
     "extracted_claims",
     "source_extractions",
@@ -143,6 +144,8 @@ def _clean_tables() -> Iterator[None]:
 
     if run_routes._start_limiter is not None:
         run_routes._start_limiter.reset()
+    if run_routes._ask_limiter is not None:
+        run_routes._ask_limiter.reset()
     run_routes._streams.clear()
 
 

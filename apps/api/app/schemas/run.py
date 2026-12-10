@@ -3,8 +3,9 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RunSummaryOut(BaseModel):
@@ -87,3 +88,34 @@ class ReportOut(BaseModel):
     model_identifier: str | None
     est_cost_usd: Decimal | None
     created_at: datetime
+
+
+class ReportMessageOut(BaseModel):
+    """One turn of a report's follow-up thread."""
+
+    id: uuid.UUID
+    run_id: uuid.UUID
+    role: Literal["user", "assistant"]
+    content_markdown: str
+    cited_numbers: list[int]
+    sources: list[CitedSourceOut]
+    model_identifier: str | None
+    created_at: datetime
+
+
+class AskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=2_000)
+
+    @field_validator("question")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter a question.")
+        return value
+
+
+class AskOut(BaseModel):
+    question: ReportMessageOut
+    answer: ReportMessageOut

@@ -153,6 +153,8 @@ class Settings(BaseSettings):
 
     # Execution API and schedules (migration 0010).
     run_start_rate_limit_per_minute: int = Field(default=10, ge=1)
+    # Follow-up questions on reports (migration 0012).
+    followup_rate_limit_per_minute: int = Field(default=10, ge=1)
     run_events_poll_seconds: float = Field(default=1.0, ge=0.05, le=30)
     run_events_heartbeat_seconds: float = Field(default=15.0, ge=1, le=120)
     run_events_max_seconds: float = Field(default=1800.0, ge=1, le=86400)

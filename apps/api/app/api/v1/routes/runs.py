@@ -20,6 +20,7 @@ from fastapi.responses import Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from app.api.deps import AppSettings, CurrentUser, DbSession, Pagination
+from app.api.v1.routes.plans import AIServiceDep
 from app.core.config import Settings
 from app.core.db import get_session_factory
 from app.core.errors import RateLimitedError
@@ -27,9 +28,19 @@ from app.core.rate_limit import SlidingWindowRateLimiter
 from app.jobs import queue
 from app.models import TaskRun
 from app.schemas.common import ErrorResponse, Page
-from app.schemas.run import ClaimOut, ReportOut, RunOut, RunSummaryOut, SourceOut
+from app.schemas.run import (
+    AskIn,
+    AskOut,
+    ClaimOut,
+    ReportMessageOut,
+    ReportOut,
+    RunOut,
+    RunSummaryOut,
+    SourceOut,
+)
 from app.schemas.task import ScheduleIn, TaskOut
 from app.services import (
+    followup_service,
     report_export_service,
     run_query_service,
     run_service,
@@ -189,6 +200,58 @@ def export_report(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# --- follow-up questions (migration 0012) -------------------------------------------------------
+
+_ask_limiter: SlidingWindowRateLimiter | None = None
+
+
+def _check_ask_rate(settings: Settings, user_id: uuid.UUID) -> None:
+    global _ask_limiter
+    limit = settings.followup_rate_limit_per_minute
+    if _ask_limiter is None or _ask_limiter.limit != limit:
+        _ask_limiter = SlidingWindowRateLimiter(limit, 60)
+    if not _ask_limiter.hit(str(user_id)):
+        raise RateLimitedError(f"Too many questions. You can ask {limit} per minute.")
+
+
+@router.get(
+    "/runs/{run_id}/messages",
+    response_model=list[ReportMessageOut],
+    summary="The report's follow-up conversation, oldest first",
+)
+def list_messages(run_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[ReportMessageOut]:
+    return followup_service.list_messages(db, user.id, run_id)
+
+
+@router.post(
+    "/runs/{run_id}/ask",
+    response_model=AskOut,
+    summary="Ask a follow-up question about a completed report",
+    responses={
+        409: {"model": ErrorResponse, "description": "No report yet, thread full, or no model"},
+        422: {"model": ErrorResponse, "description": "Invalid question, or answer rejected"},
+        429: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+        504: {"model": ErrorResponse},
+    },
+)
+def ask(
+    run_id: uuid.UUID,
+    body: AskIn,
+    user: CurrentUser,
+    db: DbSession,
+    settings: AppSettings,
+    ai: AIServiceDep,
+) -> AskOut:
+    """Answered only from this run's report, verified values and captured pages, through the
+    user's Summarizer model. The answer must pass the Citation Guard; otherwise nothing is
+    saved (``ANSWER_REJECTED``)."""
+    _check_ask_rate(settings, user.id)
+    question, answer = followup_service.ask(db, ai, settings, user.id, run_id, body.question)
+    return AskOut(question=question, answer=answer)
 
 
 # --- live status (SSE) ----------------------------------------------------------------------------

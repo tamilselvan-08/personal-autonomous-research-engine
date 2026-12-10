@@ -6,6 +6,7 @@ from app.models.enums import TaskStatus
 from app.models.extraction import ExtractedClaim, Report, SourceExtraction
 from app.models.password_reset import PasswordResetToken
 from app.models.project import Project
+from app.models.report_message import ReportMessage
 from app.models.research_plan import PlanApproval, ResearchPlan
 from app.models.research_task import ResearchTask
 from app.models.task_run import TaskRun
@@ -24,6 +25,7 @@ __all__ = [
     "PlanApproval",
     "Project",
     "Report",
+    "ReportMessage",
     "ResearchPlan",
     "ResearchTask",
     "RoutingPolicy",

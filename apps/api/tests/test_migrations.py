@@ -518,3 +518,36 @@ def test_0011_source_recent_index_upgrade_and_downgrade(scratch_url: str) -> Non
         assert "ix_captured_sources_owner_fetched_at" in indexes()
     finally:
         engine.dispose()
+
+
+def test_0012_report_messages_upgrade_and_downgrade(scratch_url: str) -> None:
+    cfg = alembic_config(scratch_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(scratch_url)
+
+    def state() -> tuple[bool, set[str]]:
+        with engine.connect() as conn:
+            exists = inspect(conn).has_table("report_messages")
+            triggers = set(
+                conn.execute(
+                    text("SELECT tgname FROM pg_trigger WHERE tgname LIKE 'report_messages_%'")
+                ).scalars()
+            )
+            return exists, triggers
+
+    try:
+        assert state() == (True, {"report_messages_guard", "report_messages_immutable"})
+        command.downgrade(cfg, "0011")
+        assert state() == (False, set())
+        with engine.connect() as conn:
+            assert not conn.execute(
+                text("SELECT 1 FROM pg_proc WHERE proname = 'report_messages_guard'")
+            ).first()
+            # 0009's shared function stays for the other immutable tables.
+            assert conn.execute(
+                text("SELECT 1 FROM pg_proc WHERE proname = 'pare_reject_update'")
+            ).first()
+        command.upgrade(cfg, "head")
+        assert state()[0]
+    finally:
+        engine.dispose()
