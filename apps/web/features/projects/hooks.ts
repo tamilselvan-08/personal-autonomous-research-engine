@@ -38,6 +38,15 @@ export function useSaveProject(id?: string) {
   });
 }
 
+export function useRenameProject() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api.projects.update(id, { name }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useDeleteProject() {
   const invalidate = useInvalidate();
   return useMutation({

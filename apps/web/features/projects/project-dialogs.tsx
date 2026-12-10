@@ -151,8 +151,8 @@ export function DeleteProjectDialog({
         hasTasks ? (
           <>
             <span className="font-medium text-foreground">{project?.name}</span> contains{" "}
-            {pluralize(project?.task_count ?? 0, "research task")}. The tasks will be kept and
-            moved to “No project”.
+            {pluralize(project?.task_count ?? 0, "research task")}. They will move to Recent
+            Research. They are not deleted.
           </>
         ) : (
           <>

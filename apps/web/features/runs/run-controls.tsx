@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Play } from "lucide-react";
+import { CalendarClock, Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import {
   useRuns,
   useSetSchedule,
   useStartRun,
+  useToggleSchedulePause,
 } from "@/features/runs/hooks";
 import { RUN_STATUS_LABELS, runError } from "@/features/runs/labels";
 import { SchedulePicker } from "@/features/runs/schedule-picker";
@@ -36,7 +37,10 @@ const RUNNABLE: ReadonlySet<TaskStatus> = new Set(["approved", "completed", "fai
 const ACTIVE: ReadonlySet<TaskStatus> = new Set(["queued", "running", "paused"]);
 
 export function RunStatusBadge({ status }: { status: string }) {
-  const meta = RUN_STATUS_LABELS[status] ?? { label: status, tone: "neutral" as const };
+  const meta = RUN_STATUS_LABELS[status] ?? {
+    label: status,
+    tone: "neutral" as const,
+  };
   return <Badge tone={meta.tone}>{meta.label}</Badge>;
 }
 
@@ -52,7 +56,8 @@ function runNowHint(status: TaskStatus): string | null {
 
 /** API errors in words, with the eligibility reasons the API gives. */
 function StartError({ error, latest }: { error: unknown; latest?: RunSummary }) {
-  if (!(error instanceof ApiError)) return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
+  if (!(error instanceof ApiError))
+    return <p className="text-sm text-destructive">{errorMessage(error)}</p>;
   const reasons = Array.isArray(error.details.reasons)
     ? (error.details.reasons as { code: string; message: string }[])
     : [];
@@ -82,7 +87,9 @@ function RecentRuns({ runs }: { runs: RunSummary[] }) {
       {runs.map((run) => (
         <li key={run.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
           <RunStatusBadge status={run.status} />
-          <span className="text-muted-foreground">{run.trigger === "schedule" ? "Scheduled" : "Manual"}</span>
+          <span className="text-muted-foreground">
+            {run.trigger === "schedule" ? "Scheduled" : "Manual"}
+          </span>
           <span className="text-muted-foreground">
             {formatDateTime(run.started_at ?? run.created_at)}
           </span>
@@ -92,7 +99,10 @@ function RecentRuns({ runs }: { runs: RunSummary[] }) {
             </span>
           ) : null}
           {run.report_id ? <Badge tone="success">Report</Badge> : null}
-          <Link href={runHref(run.task_id, run.id)} className="ml-auto text-primary hover:underline">
+          <Link
+            href={runHref(run.task_id, run.id)}
+            className="ml-auto text-primary hover:underline"
+          >
             {isTerminal(run.status) ? "View" : "Watch live"}
           </Link>
         </li>
@@ -101,13 +111,7 @@ function RecentRuns({ runs }: { runs: RunSummary[] }) {
   );
 }
 
-function ScheduleForm({
-  task,
-  onDone,
-}: {
-  task: ResearchTask;
-  onDone: () => void;
-}) {
+function ScheduleForm({ task, onDone }: { task: ResearchTask; onDone: () => void }) {
   const setSchedule = useSetSchedule(task.id);
   const [choice, setChoice] = useState<ScheduleChoice>(() =>
     choiceFromSchedule(task.schedule_interval_minutes, task.max_runs),
@@ -156,7 +160,9 @@ function ScheduleSection({ task }: { task: ResearchTask }) {
   const [editing, setEditing] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const clear = useClearSchedule(task.id);
+  const toggle = useToggleSchedulePause(task.id);
   const scheduled = task.schedule_interval_minutes != null && task.next_run_at != null;
+  const paused = scheduled && task.schedule_paused_at != null;
 
   return (
     <section aria-labelledby="schedule-heading" className="space-y-3">
@@ -165,9 +171,18 @@ function ScheduleSection({ task }: { task: ResearchTask }) {
       </h3>
       {scheduled && !editing ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
+          {paused ? <Badge tone="warning">Paused</Badge> : null}
           <p>
-            {describeInterval(task.schedule_interval_minutes!)} · next run{" "}
-            <time dateTime={task.next_run_at!}>{formatDateTime(task.next_run_at!)}</time>
+            {paused ? (
+              <>
+                Paused · runs {describeInterval(task.schedule_interval_minutes!).toLowerCase()} when resumed
+              </>
+            ) : (
+              <>
+                {describeInterval(task.schedule_interval_minutes!)} · next run{" "}
+                <time dateTime={task.next_run_at!}>{formatDateTime(task.next_run_at!)}</time>
+              </>
+            )}
             {task.max_runs ? (
               <>
                 {" "}
@@ -178,6 +193,20 @@ function ScheduleSection({ task }: { task: ResearchTask }) {
             )}
           </p>
           <div className="ml-auto flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={toggle.isPending}
+              aria-pressed={paused}
+              onClick={() =>
+                toggle.mutate(!paused, {
+                  onSuccess: () => toast.success(paused ? "Schedule resumed" : "Schedule paused"),
+                  onError: (error) => toast.error(errorMessage(error)),
+                })
+              }
+            >
+              {paused ? <Play /> : <Pause />} {paused ? "Resume" : "Pause"}
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
               Change
             </Button>

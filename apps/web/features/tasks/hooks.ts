@@ -58,6 +58,19 @@ export function useDeleteTask() {
   });
 }
 
+/** Rename a task in any status. */
+export function useRenameTask() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateTasks();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => api.tasks.rename(id, title),
+    onSuccess: (task) => {
+      qc.setQueryData(queryKeys.task(task.id), task);
+      invalidate();
+    },
+  });
+}
+
 /** File a task in a project (or none). Refreshes the task, task lists and projects. */
 export function useMoveTask() {
   const qc = useQueryClient();

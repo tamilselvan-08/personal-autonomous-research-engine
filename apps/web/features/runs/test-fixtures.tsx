@@ -9,6 +9,7 @@ import type {
   Run,
   RunClaim,
   ReportMessage,
+  RunChanges,
   RunReport,
   RunSource,
   RunSummary,
@@ -183,6 +184,51 @@ export function makeMessage(over: Partial<ReportMessage> = {}): ReportMessage {
   };
 }
 
+export const CHANGES: RunChanges = {
+  run_id: "r1",
+  previous_run: { id: "r0", finished_at: "2026-12-09T10:00:00Z" },
+  counts: {
+    new_sources: 1,
+    removed_sources: 0,
+    changed_sources: 0,
+    new_values: 0,
+    changed_values: 1,
+    removed_values: 0,
+  },
+  diff: {
+    counts: {
+      new_sources: 1,
+      removed_sources: 0,
+      changed_sources: 0,
+      new_values: 0,
+      changed_values: 1,
+      removed_values: 0,
+    },
+    new_sources: [{ id: "S2", title: "Beta raises" }],
+    removed_sources: [],
+    changed_sources: [],
+    new_values: [],
+    changed_values: [
+      {
+        entity: "Acme",
+        field: "total_funding_usd",
+        value: "12 million dollars",
+        id: "S1",
+        previous_value: "10 million dollars",
+        previous_id: "P1",
+      },
+    ],
+    removed_values: [],
+  },
+  summary_markdown: "Acme's funding changed [S1][P1].\n\n- Acme now reports 12 million [S1][P1].",
+  model_identifier: "stub-model",
+  sources: {
+    S1: { url: "https://acme.example/about", title: "About Acme" },
+    S2: { url: "https://beta.example/news", title: "Beta raises" },
+  },
+  previous_sources: { P1: { url: "https://acme.example/about", title: "About Acme" } },
+};
+
 export interface FakeState {
   task: ResearchTask;
   run: Run;
@@ -192,6 +238,8 @@ export interface FakeState {
   reviewStarted?: boolean;
   messages: ReportMessage[];
   ask?: (question: string) => Promise<Response>;
+  /** GET /runs/r1/changes: a body, or null for 404 NO_PREVIOUS_RUN. */
+  changes?: RunChanges | null;
   exportFile?: (format: string) => Promise<Response>;
 }
 
@@ -224,6 +272,14 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
         next_run_at: "2026-12-10T11:00:00Z",
         runs_completed: 0,
       };
+      return json(state.task);
+    }
+    if (path === "/tasks/t1/schedule/pause" && method === "POST") {
+      state.task = { ...state.task, schedule_paused_at: "2026-12-10T10:30:00Z" };
+      return json(state.task);
+    }
+    if (path === "/tasks/t1/schedule/resume" && method === "POST") {
+      state.task = { ...state.task, schedule_paused_at: null };
       return json(state.task);
     }
     if (path === "/tasks/t1/schedule" && method === "DELETE") {
@@ -268,6 +324,11 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
       );
     }
     if (path === "/runs/r1/messages") return json(state.messages);
+    if (path === "/runs/r1/changes") {
+      return state.changes
+        ? json(state.changes)
+        : errorJson(404, "NO_PREVIOUS_RUN", "There is no earlier completed run to compare with.");
+    }
     if (path === "/runs/r1/ask" && method === "POST") {
       if (state.ask) return state.ask(JSON.parse(String(init?.body)).question as string);
       const question = JSON.parse(String(init?.body)).question as string;

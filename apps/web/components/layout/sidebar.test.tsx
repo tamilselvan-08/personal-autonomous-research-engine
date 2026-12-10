@@ -45,10 +45,33 @@ const TASKS = [
 
 function fakeApi() {
   let tasks = TASKS;
+  let projects = PROJECTS;
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const path = url.pathname.replace(/^\/api\/v1/, "");
-    if (path === "/projects") return json(page(PROJECTS));
+    if (path === "/projects") return json(page(projects));
+    const project = /^\/projects\/(\w+)$/.exec(path);
+    if (project && init?.method === "PATCH") {
+      const { name } = JSON.parse(String(init.body)) as { name: string };
+      projects = projects.map((p) => (p.id === project[1] ? { ...p, name } : p));
+      return json(projects.find((p) => p.id === project[1]));
+    }
+    if (project && init?.method === "DELETE") {
+      projects = projects.filter((p) => p.id !== project[1]);
+      tasks = tasks.map((t) => (t.project_id === project[1] ? { ...t, project_id: null } : t));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    const title = /^\/tasks\/(\w+)\/title$/.exec(path);
+    if (title && init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as { title: string };
+      tasks = tasks.map((t) => (t.id === title[1] ? { ...t, title: body.title } : t));
+      return json(tasks.find((t) => t.id === title[1]));
+    }
+    const one = /^\/tasks\/(\w+)$/.exec(path);
+    if (one && init?.method === "DELETE") {
+      tasks = tasks.filter((t) => t.id !== one[1]);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
     if (path === "/tasks") return json(page(tasks));
     const move = /^\/tasks\/(\w+)\/project$/.exec(path);
     if (move && init?.method === "PUT") {
@@ -138,6 +161,63 @@ describe("Sidebar", () => {
     await waitFor(() =>
       expect(within(document.getElementById("sidebar-recent")!).queryByText("Vector databases")).toBeNull(),
     );
+  });
+
+  it("renames a task from its menu", async () => {
+    const fetchMock = fakeApi();
+    const user = userEvent.setup();
+    renderSidebar();
+    await screen.findByText("Vector databases");
+    await user.click(screen.getByRole("button", { name: "Options for Vector databases" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename research" });
+    const input = within(dialog).getByLabelText("Title");
+    await user.clear(input);
+    await user.type(input, "Vector DB pricing{Enter}");
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Research renamed"));
+    const put = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/tasks/t2/title"))!;
+    expect(JSON.parse(String((put[1] as RequestInit).body))).toEqual({ title: "Vector DB pricing" });
+    expect(await screen.findByText("Vector DB pricing")).toBeInTheDocument();
+  });
+
+  it("deletes a task after confirmation", async () => {
+    const fetchMock = fakeApi();
+    const user = userEvent.setup();
+    renderSidebar();
+    await screen.findByText("Solar panels");
+    await user.click(screen.getByRole("button", { name: "Options for Solar panels" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "DELETE")).toBe(false);
+    await user.click(within(confirm).getByRole("button", { name: "Delete task" }));
+    await waitFor(() => expect(screen.queryByText("Solar panels")).toBeNull());
+  });
+
+  it("renames a project and deletes it, keeping its research", async () => {
+    const fetchMock = fakeApi();
+    const user = userEvent.setup();
+    renderSidebar();
+    await screen.findByRole("button", { name: "Startups" });
+    await user.click(screen.getByRole("button", { name: "Options for project Startups" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename project" });
+    await user.clear(within(dialog).getByLabelText("Name"));
+    await user.type(within(dialog).getByLabelText("Name"), "AI startups{Enter}");
+    expect(await screen.findByRole("button", { name: "AI startups" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Options for project AI startups" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("They will move to Recent Research. They are not deleted.");
+    await user.click(within(confirm).getByRole("button", { name: "Delete project" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "AI startups" })).toBeNull());
+    const del = fetchMock.mock.calls.find(
+      ([, i]) => (i as RequestInit | undefined)?.method === "DELETE",
+    )!;
+    expect(String(del[0])).toMatch(/\/projects\/p1\?detach_tasks=true$/);
+    const recent = document.getElementById("sidebar-recent")!;
+    expect(await within(recent).findByText("Bengaluru AI startups")).toBeInTheDocument();
+    expect(within(recent).getByText("EV regulations")).toBeInTheDocument();
   });
 
   it("keeps the app's pages at the bottom", async () => {

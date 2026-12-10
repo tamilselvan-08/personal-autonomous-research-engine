@@ -180,6 +180,32 @@ describe("Schedule", () => {
     await waitFor(() => expect(calls(fetchMock, "DELETE", "/tasks/t1/schedule")).toHaveLength(1));
   });
 
+  it("pauses and resumes a schedule without changing it", async () => {
+    const { fetchMock } = fakeRunsApi();
+    const scheduled = {
+      ...APPROVED_TASK,
+      schedule_interval_minutes: 360,
+      next_run_at: "2026-12-10T11:00:00Z",
+      max_runs: 10,
+      runs_completed: 2,
+    };
+    const { unmount } = renderControls(scheduled);
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(calls(fetchMock, "POST", "/tasks/t1/schedule/pause")).toHaveLength(1));
+    expect(calls(fetchMock, "PUT", "/schedule")).toHaveLength(0);
+    unmount();
+
+    renderControls({ ...scheduled, schedule_paused_at: "2026-12-10T10:30:00Z" });
+    expect(screen.getByText("Paused", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText(/Paused · runs every 6 hours when resumed/)).toHaveTextContent("2 of 10 runs");
+    const resume = screen.getByRole("button", { name: "Resume" });
+    expect(resume).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(resume);
+    await waitFor(() =>
+      expect(calls(fetchMock, "POST", "/tasks/t1/schedule/resume")).toHaveLength(1),
+    );
+  });
+
   it("opens an existing schedule on its preset", async () => {
     fakeRunsApi();
     renderControls({

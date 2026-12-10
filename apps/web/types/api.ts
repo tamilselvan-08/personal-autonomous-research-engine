@@ -70,6 +70,8 @@ export interface ResearchTask {
   next_run_at?: string | null;
   max_runs?: number | null;
   runs_completed?: number;
+  /** Set while the user has paused the schedule. */
+  schedule_paused_at?: string | null;
 }
 
 export interface TaskStats {
@@ -790,6 +792,57 @@ export interface CitedSource {
 }
 
 /** One turn of a report's follow-up thread. Answers passed the Citation Guard. */
+export interface ChangeSource {
+  url: string;
+  title: string;
+}
+
+export interface ChangedSource {
+  id: string;
+  previous_id?: string;
+  title: string;
+}
+
+export interface ValueChange {
+  entity: string;
+  field: string;
+  value?: string;
+  id?: string;
+  previous_value?: string;
+  previous_id?: string;
+}
+
+export interface RunDiff {
+  counts: Record<
+    | "new_sources"
+    | "removed_sources"
+    | "changed_sources"
+    | "new_values"
+    | "changed_values"
+    | "removed_values",
+    number
+  >;
+  new_sources: ChangedSource[];
+  removed_sources: ChangedSource[];
+  changed_sources: ChangedSource[];
+  new_values: ValueChange[];
+  changed_values: ValueChange[];
+  removed_values: ValueChange[];
+}
+
+/** What changed since the previous completed run. S ids are this run's sources, P ids the
+ * previous run's. */
+export interface RunChanges {
+  run_id: string;
+  previous_run: { id: string; finished_at: string | null };
+  counts: RunDiff["counts"];
+  diff: RunDiff;
+  summary_markdown: string | null;
+  model_identifier: string | null;
+  sources: Record<string, ChangeSource>;
+  previous_sources: Record<string, ChangeSource>;
+}
+
 export interface ReportMessage {
   id: string;
   run_id: string;

@@ -1,22 +1,37 @@
 "use client";
 
-import { ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus } from "lucide-react";
+import {
+  ChevronRight,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { NAV_SECTIONS, isActive } from "@/components/layout/nav";
+import { RenameDialog } from "@/components/rename-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useProjectOptions } from "@/features/projects/hooks";
-import { useTaskList } from "@/features/tasks/hooks";
-import { MoveTaskDialog, type MovableTask } from "@/features/tasks/move-task-dialog";
+import { DeleteProjectDialog } from "@/features/projects/project-dialogs";
+import { useProjectOptions, useRenameProject } from "@/features/projects/hooks";
+import { DeleteTaskDialog } from "@/features/tasks/delete-task-dialog";
+import { useRenameTask, useTaskList } from "@/features/tasks/hooks";
+import { MoveTaskDialog } from "@/features/tasks/move-task-dialog";
 import { STATUS_META } from "@/lib/status";
+import { errorMessage } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import type { Project, ResearchTask, TaskStatus } from "@/types/api";
 
@@ -30,7 +45,10 @@ function useOpenGroups(defaults: Record<string, boolean>) {
   const [open, setOpen] = useState<Record<string, boolean>>(defaults);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, boolean>;
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<
+        string,
+        boolean
+      >;
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setOpen((current) => ({ ...current, ...saved }));
     } catch {
@@ -77,7 +95,10 @@ function GroupHeader({
       )}
     >
       <ChevronRight
-        className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+        className={cn(
+          "size-3.5 shrink-0 text-muted-foreground transition-transform",
+          open && "rotate-90",
+        )}
         aria-hidden
       />
       {icon}
@@ -106,16 +127,22 @@ function StatusDot({ status }: { status: TaskStatus }) {
   );
 }
 
+type TaskAction = { kind: "rename" | "move" | "delete"; task: ResearchTask };
+type ProjectAction = { kind: "rename" | "delete"; project: Project };
+
+const menuButton =
+  "absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/item:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100";
+
 function TaskItem({
   task,
   active,
   onNavigate,
-  onMove,
+  onAction,
 }: {
   task: ResearchTask;
   active: boolean;
   onNavigate?: () => void;
-  onMove: (task: MovableTask) => void;
+  onAction: (action: TaskAction) => void;
 }) {
   return (
     <li className="group/item relative">
@@ -137,16 +164,25 @@ function TaskItem({
       </Link>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            aria-label={`Options for ${task.title}`}
-            className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/item:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100"
-          >
+          <button type="button" aria-label={`Options for ${task.title}`} className={menuButton}>
             <MoreHorizontal className="size-3.5" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onSelect={() => onMove(task)}>Move to project…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onAction({ kind: "rename", task })}>
+            <Pencil /> Rename…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onAction({ kind: "move", task })}>
+            <FolderInput /> Move to project…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            disabled={!task.is_deletable}
+            onSelect={() => onAction({ kind: "delete", task })}
+          >
+            <Trash2 /> Delete…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </li>
@@ -160,7 +196,8 @@ function ProjectGroup({
   onToggle,
   activeId,
   onNavigate,
-  onMove,
+  onAction,
+  onProjectAction,
 }: {
   project: Project;
   tasks: ResearchTask[];
@@ -168,20 +205,46 @@ function ProjectGroup({
   onToggle: () => void;
   activeId: string | null;
   onNavigate?: () => void;
-  onMove: (task: MovableTask) => void;
+  onAction: (action: TaskAction) => void;
+  onProjectAction: (action: ProjectAction) => void;
 }) {
   const id = `sidebar-project-${project.id}`;
   const Icon = open ? FolderOpen : Folder;
   return (
     <li>
-      <GroupHeader
-        label={project.name}
-        open={open}
-        onToggle={onToggle}
-        controls={id}
-        className="text-[13px]"
-        icon={<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
-      />
+      <div className="group/item relative">
+        <GroupHeader
+          label={project.name}
+          open={open}
+          onToggle={onToggle}
+          controls={id}
+          className="pr-8 text-[13px]"
+          icon={<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Options for project ${project.name}`}
+              className={menuButton}
+            >
+              <MoreHorizontal className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={() => onProjectAction({ kind: "rename", project })}>
+              <Pencil /> Rename…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={() => onProjectAction({ kind: "delete", project })}
+            >
+              <Trash2 /> Delete…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       {open ? (
         <ul id={id} className="mt-0.5 ml-3 space-y-0.5 border-l pl-2">
           {tasks.length === 0 ? (
@@ -195,7 +258,7 @@ function ProjectGroup({
                   task={t}
                   active={t.id === activeId}
                   onNavigate={onNavigate}
-                  onMove={onMove}
+                  onAction={onAction}
                 />
               ))
           )}
@@ -225,7 +288,19 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const tasks = useTaskList({ sort: "updated_desc", pageSize: 100 });
   const projects = useProjectOptions();
   const { open, toggle } = useOpenGroups({ projects: true, recent: true });
-  const [moving, setMoving] = useState<MovableTask | null>(null);
+  const router = useRouter();
+  const [taskAction, setTaskAction] = useState<TaskAction | null>(null);
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
+  const renameTask = useRenameTask();
+  const renameProject = useRenameProject();
+  const closeTask = () => {
+    renameTask.reset();
+    setTaskAction(null);
+  };
+  const closeProject = () => {
+    renameProject.reset();
+    setProjectAction(null);
+  };
 
   const activeId = /^\/research\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const all = tasks.data?.items ?? [];
@@ -245,7 +320,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </Button>
 
-      <nav aria-label="Your research" className="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1">
+      <nav
+        aria-label="Your research"
+        className="-mx-1 min-h-0 flex-1 space-y-3 overflow-y-auto px-1"
+      >
         <div className="space-y-0.5">
           <GroupHeader
             label="Projects"
@@ -254,7 +332,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             controls="sidebar-projects"
             className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
           />
-          {open.projects ?? true ? (
+          {(open.projects ?? true) ? (
             <ul id="sidebar-projects" className="space-y-0.5">
               {projects.data?.items.length ? (
                 projects.data.items.map((p) => (
@@ -266,7 +344,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                     onToggle={() => toggle(`project:${p.id}`, p.id === activeProject)}
                     activeId={activeId}
                     onNavigate={onNavigate}
-                    onMove={setMoving}
+                    onAction={setTaskAction}
+                    onProjectAction={setProjectAction}
                   />
                 ))
               ) : projects.isSuccess ? (
@@ -293,7 +372,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             controls="sidebar-recent"
             className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
           />
-          {open.recent ?? true ? (
+          {(open.recent ?? true) ? (
             <ul id="sidebar-recent" className="space-y-0.5">
               {recent.map((t) => (
                 <TaskItem
@@ -301,7 +380,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   task={t}
                   active={t.id === activeId}
                   onNavigate={onNavigate}
-                  onMove={setMoving}
+                  onAction={setTaskAction}
                 />
               ))}
               {tasks.isSuccess && recent.length === 0 ? (
@@ -335,9 +414,71 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
 
-      {moving ? (
-        <MoveTaskDialog task={moving} open onOpenChange={(o) => !o && setMoving(null)} />
+      {taskAction?.kind === "move" ? (
+        <MoveTaskDialog task={taskAction.task} open onOpenChange={(o) => !o && closeTask()} />
       ) : null}
+      {taskAction?.kind === "rename" ? (
+        <RenameDialog
+          open
+          onOpenChange={(o) => !o && closeTask()}
+          title="Rename research"
+          label="Title"
+          initial={taskAction.task.title}
+          maxLength={200}
+          pending={renameTask.isPending}
+          error={renameTask.isError ? errorMessage(renameTask.error) : null}
+          onSave={(title) =>
+            renameTask.mutate(
+              { id: taskAction.task.id, title },
+              {
+                onSuccess: () => {
+                  toast.success("Research renamed");
+                  closeTask();
+                },
+              },
+            )
+          }
+        />
+      ) : null}
+      <DeleteTaskDialog
+        task={taskAction?.kind === "delete" ? taskAction.task : null}
+        onOpenChange={(o) => !o && closeTask()}
+        onDeleted={() => {
+          if (taskAction?.task.id === activeId) router.push("/research");
+        }}
+      />
+      {projectAction?.kind === "rename" ? (
+        <RenameDialog
+          open
+          onOpenChange={(o) => !o && closeProject()}
+          title="Rename project"
+          label="Name"
+          initial={projectAction.project.name}
+          maxLength={120}
+          pending={renameProject.isPending}
+          error={renameProject.isError ? errorMessage(renameProject.error) : null}
+          onSave={(name) =>
+            renameProject.mutate(
+              { id: projectAction.project.id, name },
+              {
+                onSuccess: () => {
+                  toast.success("Project renamed");
+                  closeProject();
+                },
+              },
+            )
+          }
+        />
+      ) : null}
+      <DeleteProjectDialog
+        project={projectAction?.kind === "delete" ? projectAction.project : null}
+        onOpenChange={(o) => !o && closeProject()}
+        onDeleted={() => {
+          if (pathname.startsWith(`/projects/${projectAction?.project.id}`)) {
+            router.push("/research");
+          }
+        }}
+      />
     </div>
   );
 }

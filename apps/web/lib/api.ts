@@ -7,6 +7,7 @@ import type {
   Run,
   RunClaim,
   ReportMessage,
+  RunChanges,
   RunReport,
   RunSource,
   RunSummary,
@@ -99,6 +100,9 @@ export const api = {
     update: (id: string, input: Partial<TaskInput>) =>
       apiRequest<ResearchTask>(`/tasks/${id}`, { method: "PATCH", body: input }),
     remove: (id: string) => apiRequest<void>(`/tasks/${id}`, { method: "DELETE" }),
+    /** Rename a task. Allowed in every status: a title is only a label. */
+    rename: (id: string, title: string) =>
+      apiRequest<ResearchTask>(`/tasks/${id}/title`, { method: "PUT", body: { title } }),
     /** File a task in a project (or none, with null). Allowed in every status. */
     move: (id: string, projectId: string | null) =>
       apiRequest<ResearchTask>(`/tasks/${id}/project`, {
@@ -228,7 +232,13 @@ export const api = {
       apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "PUT", body: input }),
     clearSchedule: (taskId: string) =>
       apiRequest<ResearchTask>(`/tasks/${taskId}/schedule`, { method: "DELETE" }),
+    pauseSchedule: (taskId: string) =>
+      apiRequest<ResearchTask>(`/tasks/${taskId}/schedule/pause`, { method: "POST" }),
+    resumeSchedule: (taskId: string) =>
+      apiRequest<ResearchTask>(`/tasks/${taskId}/schedule/resume`, { method: "POST" }),
     cancel: (runId: string) => apiRequest<Run>(`/runs/${runId}/cancel`, { method: "POST" }),
+    /** What changed since the previous completed run (404 NO_PREVIOUS_RUN when there is none). */
+    changes: (runId: string) => apiRequest<RunChanges>(`/runs/${runId}/changes`),
     messages: (runId: string) => apiRequest<ReportMessage[]>(`/runs/${runId}/messages`),
     ask: (runId: string, question: string) =>
       apiRequest<AskResult>(`/runs/${runId}/ask`, { method: "POST", body: { question } }),
@@ -274,6 +284,7 @@ export const queryKeys = {
   runClaims: (runId: string, status: string) => ["runs", runId, "claims", status] as const,
   runReport: (runId: string) => ["runs", runId, "report"] as const,
   runMessages: (runId: string) => ["runs", runId, "messages"] as const,
+  runChanges: (runId: string) => ["runs", runId, "changes"] as const,
   browserStatus: (windowHours: number) => ["browser", "status", windowHours] as const,
   ready: ["system", "ready"] as const,
   settings: ["system", "settings"] as const,

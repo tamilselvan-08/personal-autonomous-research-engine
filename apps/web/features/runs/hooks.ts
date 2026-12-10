@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { TERMINAL_RUN_STATUSES } from "@/features/runs/labels";
 import { api, queryKeys } from "@/lib/api";
+import { ApiError } from "@/lib/api-client";
 import type { ClaimFilter, ReportMessage, Run, ScheduleInput } from "@/types/api";
 
 const PAGE_SIZE = 50;
@@ -116,6 +117,34 @@ export function useSetSchedule(taskId: string) {
     mutationFn: (input: ScheduleInput) => api.runs.setSchedule(taskId, input),
     onSuccess: (task) => qc.setQueryData(queryKeys.task(taskId), task),
     onSettled: () => invalidateTask(qc, taskId),
+  });
+}
+
+/** Pause or resume a task's schedule; the interval and run limit are kept. */
+export function useToggleSchedulePause(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pause: boolean) =>
+      pause ? api.runs.pauseSchedule(taskId) : api.runs.resumeSchedule(taskId),
+    onSuccess: (task) => qc.setQueryData(queryKeys.task(taskId), task),
+    onSettled: () => invalidateTask(qc, taskId),
+  });
+}
+
+/** What changed since the previous completed run; null when there is no earlier run. */
+export function useRunChanges(runId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.runChanges(runId),
+    enabled,
+    retry: false,
+    queryFn: async () => {
+      try {
+        return await api.runs.changes(runId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
   });
 }
 
