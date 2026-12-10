@@ -15,6 +15,10 @@ Recurring schedules are queued by the worker's `sweep` (`app/services/schedule_s
 migration 0010). The web app starts runs, sets schedules and shows a live run view
 (`apps/web/features/runs`): SSE step progress, sources, claims and the guarded report with
 clickable `[Sn]` citations, rendered by a small safe Markdown renderer (no raw HTML).
+Runs can be cancelled (`POST /runs/{id}/cancel`): the worker polls for it and interrupts the
+step in progress, and every worker write refuses a cancelled run (`RunCancelledError`). The
+Browser Manager page reads `GET /browser/status` (worker health from ARQ's Redis key, fetch
+settings, the user's own domain cooldowns and recent source outcomes; migration 0011).
 
 ## Stack (as built)
 
@@ -83,7 +87,7 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    section itself. A `reports` insert trigger re-checks ids and URLs as a backstop, so any
    change to the guard must keep the trigger (migration 0009) consistent.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0011`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0012`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 

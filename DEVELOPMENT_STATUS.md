@@ -8,10 +8,73 @@ _Last updated: 2026-12-09_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports is built |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports, run cancellation and the Browser Manager status page are built |
 | 6–7 | Not started |
 
 ---
+
+## Run cancellation and the Browser Manager (migration 0011, 2026-12-10)
+
+### What was built
+- **`POST /api/v1/runs/{id}/cancel`** (`run_service.cancel_run`): owner only (404
+  otherwise). A queued or running run becomes `cancelled` (lease cleared, `finished_at` set)
+  and its task moves to `cancelled`, with the audit event `run.cancelled`. Cancelling twice
+  is a no-op; a completed or failed run gives `409 RUN_NOT_CANCELLABLE`. Redis is not
+  touched: a queued job message later finds the run cancelled and returns `skipped`.
+- **The worker stops promptly.** `_keep_lease` reads the run's status every
+  `RUN_CANCEL_CHECK_SECONDS` (default 2 s; heartbeats keep their lease/3 interval). On a
+  cancel it cancels the asyncio task running the steps, so a page load or AI wait is
+  interrupted (the browser context closes in its `finally`). Every worker write goes
+  through `lock_owned_run`, which now raises `RunCancelledError` (a `LeaseLostError`) for a
+  cancelled run, so nothing is saved after a cancel. `execute_run` returns `"cancelled"`.
+- **Task lifecycle:** `cancelled → queued` is now allowed and `cancelled` is re-runnable,
+  so Run now / Run again work after a cancel. A cancelled scheduled run counts toward
+  `max_runs`, and cancelling a run never stops the task's schedule.
+- **`GET /api/v1/browser/status?window_hours=1..168`** (`browser_status_service`):
+  - worker health from ARQ's Redis health-check key (`WorkerSettings.health_check_interval`
+    = `WORKER_HEALTH_CHECK_SECONDS`, default 30 s; 2 s timeout, no retries; `online`,
+    `offline` or `unknown`, never an error);
+  - the user's queued and running runs;
+  - read-only fetch and worker settings;
+  - domain cooldowns, **only for domains the user's own runs fetched** in the window
+    (`domain_rate_limits` is shared by all accounts);
+  - recent source outcomes by registrable domain (the rate limiter's `domain_key`),
+    newest 5,000 rows, with `truncated`. Domains and counts only: no URLs or page text.
+- **Migration `0011`:** index `ix_captured_sources_owner_fetched_at` for the window query.
+  No `domain` column: captured sources are immutable, so old rows couldn't be backfilled.
+- **Web:** a **Cancel run** button (with confirmation) in the run view while a run is
+  queued or running; the step it stopped in is marked, with "Cancelled by you". The
+  **Browser Manager** page replaces the placeholder: worker card, site cooldowns with a
+  live countdown, recent sources by site (24 h / 7 days, blocked and robots.txt counts
+  highlighted) and the fetch settings in plain words.
+
+### Verification performed
+- API: `ruff check` and `ruff format --check` clean; full suite alone on `pare_test`:
+  699 passed, 18 skipped (live provider checks), 1 failed: the real-HTTP SSE test's
+  absolute "first event within 1.5 s" check (1.75 s) on a heavily loaded machine. It
+  passed 3 of 3 alone; it now asserts the first event arrives at least 1 s before the
+  stream closes (still proves no buffering) and passes. (An earlier attempt hit 700
+  connection timeouts because the local PostgreSQL cluster had stopped during a Windows
+  sign-out; it was restarted with `pg_ctl`.)
+  New: `tests/test_run_cancel.py` (9: queued and running cancels, every worker write
+  refused, a worker interrupted mid-fetch within the check interval with nothing saved
+  after, idempotency, 409, owner-only and CSRF, scheduled-run counting, the SSE stream's
+  final snapshot), `tests/test_browser_status.py` (9: own-domain-only cooldowns and stats,
+  eTLD+1 grouping, window and cap, no URLs or text, worker online/offline/unknown) and the
+  0011 migration round trip.
+- Web: `npm run typecheck && npm run lint && npm test && npm run build` pass, 116 tests
+  (15 new: cancel flow, cancelled step state, Browser Manager cards, countdown, window
+  switch, empty and error states).
+- Browser pane (web :3010, API :8010 on the local `pare_dev` database, generated test
+  account): a run executed by an inline worker with a slow fake fetcher was cancelled from
+  the UI while reading pages. The worker logged "run cancelled; stopped" 1.7 s later, the
+  last source was saved before the cancel, the task became `cancelled`, and the view showed
+  the stopped step. Browser Manager showed worker "Unknown" (no Redis here), 11 captured
+  pages grouped under `example.com`, and the settings.
+
+### Not yet verified
+- Worker "online" against a real ARQ worker and Redis, and live cooldowns from real fetches
+  (the test fetcher bypasses the rate limiter). Both are covered by the pytest fakes.
 
 ## Web UI for runs, schedules and reports (2026-12-10)
 
