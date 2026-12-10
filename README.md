@@ -196,6 +196,8 @@ pare/
 
 ## What's implemented
 
+To deploy on a server with HTTPS (Caddy, one origin), see [docs/DEPLOY.md](docs/DEPLOY.md).
+
 **API** (`/api/v1`, documented at `/docs`)
 
 | Area | Endpoints |
@@ -203,10 +205,10 @@ pare/
 | Health | `GET /health` (liveness), `GET /health/ready` (checks DB; 503 when down) — also at the root for container health checks |
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
 | Projects | `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}` (`?detach_tasks=true` to delete a project that has tasks) |
-| Research tasks | `GET/POST /tasks` (search `q`, filter `status` (repeatable) and `project_id`, `sort`, pagination), `GET/PATCH/DELETE /tasks/{id}`, `PUT /tasks/{id}/project` (file a task in a project, any status), `GET /tasks/{id}/status`, `GET /tasks/stats`, `GET /tasks/recent-activity` |
+| Research tasks | `GET/POST /tasks` (search `q`, filter `status` (repeatable) and `project_id`, `sort`, pagination), `GET/PATCH/DELETE /tasks/{id}`, `PUT /tasks/{id}/project` (file a task in a project, any status), `PUT /tasks/{id}/title` (rename, any status), `GET /tasks/{id}/status`, `GET /tasks/stats`, `GET /tasks/recent-activity` |
 | Settings | `GET /settings` — version, environment, database version and migration revision, feature availability |
 | Plan review & approval | `GET/PUT /research-plans/{id}/review`, `POST /research-plans/{id}/review-decision`, `GET /research-plans/{id}/versions`, `GET /research-plans/{id}/compare`, `POST /research-plans/{id}/approve`, `POST /research-plans/{id}/revoke-approval`, `GET /research-plans/{id}/approval-history`, `GET /research-plans/{id}/review-history`, `GET /tasks/{id}/execution-eligibility` — see [docs/PLAN_REVIEW.md](docs/PLAN_REVIEW.md) |
-| Runs | `POST /tasks/{id}/runs` (202), `GET /tasks/{id}/runs`, `GET /runs/{id}`, `GET /runs/{id}/sources`, `GET /runs/{id}/claims?status=`, `GET /runs/{id}/report`, `GET /runs/{id}/report/export?format=pdf|docx|csv|md|json`, `GET /runs/{id}/events` (server-sent events), `POST /runs/{id}/cancel`, `GET /runs/{id}/messages` and `POST /runs/{id}/ask` (follow-up questions on a completed report, answered only from the run's sources and checked by the Citation Guard), `PUT/DELETE /tasks/{id}/schedule` |
+| Runs | `POST /tasks/{id}/runs` (202), `GET /tasks/{id}/runs`, `GET /runs/{id}`, `GET /runs/{id}/sources`, `GET /runs/{id}/claims?status=`, `GET /runs/{id}/report`, `GET /runs/{id}/report/export?format=pdf|docx|csv|md|json`, `GET /runs/{id}/events` (server-sent events), `POST /runs/{id}/cancel`, `GET /runs/{id}/messages` and `POST /runs/{id}/ask` (follow-up questions on a completed report, answered only from the run's sources and checked by the Citation Guard), `GET /runs/{id}/changes` (what changed since the previous completed run; 404 `NO_PREVIOUS_RUN` for the first), `PUT/DELETE /tasks/{id}/schedule`, `POST /tasks/{id}/schedule/pause` and `/resume` |
 | Browser Manager | `GET /browser/status?window_hours=` (worker health, fetch settings, your domain cooldowns and recent source outcomes) |
 | Research plans | `POST /tasks/{id}/plans/generate`, `GET /tasks/{id}/plans`, `GET /tasks/{id}/plans/latest`, `GET /tasks/{id}/plans/{plan_id}`, `GET /research-plans/{id}`, `POST /research-plans/{id}/regenerate` — see [docs/RESEARCH_PLANNER.md](docs/RESEARCH_PLANNER.md) |
 | AI providers | `GET /providers/types`, `GET/POST /providers`, `GET/PUT/PATCH/DELETE /providers/{id}`, `POST /providers/{id}/enable`, `POST /providers/{id}/disable`, `PUT/DELETE /providers/{id}/key`, `POST /providers/{id}/test`, `GET /providers/{id}/available-models`, `GET/POST /models`, `GET/POST /providers/{id}/models`, `PUT/PATCH/DELETE /models/{id}`, `GET/PUT /model-routing`, `GET /model-routes`, `PUT /model-routes/{role}`, `POST /model-routes/{role}/test`, `GET/PUT /routing-policy`, `GET /providers/health`, `GET /usage`, `GET /usage/records` — see [docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md) |

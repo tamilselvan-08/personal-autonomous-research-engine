@@ -31,7 +31,15 @@ questions (`GET /runs/{id}/messages`, `POST /runs/{id}/ask`, `app/services/follo
 migration 0012 `report_messages`, append-only with a trigger backstop). The answers use only
 that run's sources and pass the Citation Guard. `PUT /tasks/{id}/project` files a task in
 a project in any status. The web sidebar (`components/layout/sidebar.tsx`) shows New
-Research, Projects and Recent Research.
+Research, Projects and Recent Research. Sprint C: the sidebar renames and deletes tasks
+(`PUT /tasks/{id}/title`, any status) and projects (deleting a project moves its tasks to
+Recent Research). Schedules pause and resume (`POST /tasks/{id}/schedule/pause|resume`,
+migration 0013 `schedule_paused_at`; resume restarts the interval from now). The run view has a
+run-history switcher and a "Changes since previous run" card (`GET /runs/{id}/changes`):
+`app/domain/run_diff.py` computes the diff between two completed runs, and an optional AI
+summary (`changes-v1`) cites `[Sn]` (latest run) and `[Pn]` (previous run) and passes
+`check_change_summary`; migration 0014 `run_changes` re-checks it in a trigger. Production
+HTTPS deploy: `docker-compose.prod.yml` + `Caddyfile` (`docs/DEPLOY.md`).
 
 ## Stack (as built)
 
@@ -100,7 +108,7 @@ These supersede the PRD where they differ (the PRD specifies Temporal and has no
    section itself. A `reports` insert trigger re-checks ids and URLs as a backstop, so any
    change to the guard must keep the trigger (migration 0009) consistent.
 5. **Every backend change ships with an Alembic migration and PostgreSQL pytest tests.**
-   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0013`),
+   Migrations go in `apps/api/alembic/versions/` (`YYYYMMDD_NNNN_name.py`, next is `0015`),
    with a working `downgrade`. Tests run against a real PostgreSQL database, never SQLite
    and never the user's Supabase or production database.
 
