@@ -1,0 +1,158 @@
+# PARE production stack for one Linux VM (for example Oracle Cloud Ubuntu), served over HTTPS
+# from a single origin by Caddy. Only Caddy publishes ports (80, 443, 443/udp); postgres, redis,
+# searxng, api, worker and web are reachable only on the internal Docker network.
+#
+#   cp .env.prod.example .env.prod   # then fill in every CHANGE_ME (see docs/DEPLOY.md)
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# The API container applies database migrations (alembic upgrade head) every time it starts.
+name: pare
+
+x-backend-env: &backend-env
+  ENVIRONMENT: production
+  DATABASE_URL: postgresql+psycopg://pare:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@postgres:5432/pare
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+  SECRETS_MASTER_KEY: ${SECRETS_MASTER_KEY:?Set SECRETS_MASTER_KEY in .env.prod}
+  SECRETS_MASTER_KEY_ID: ${SECRETS_MASTER_KEY_ID:-k1}
+  SECRETS_PREVIOUS_KEYS: ${SECRETS_PREVIOUS_KEYS:-}
+  REDIS_URL: redis://redis:6379/0
+  SEARXNG_URL: http://searxng:8080
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: json
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      PARE_DOMAIN: ${PARE_DOMAIN:?Set PARE_DOMAIN in .env.prod, e.g. pare.duckdns.org}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env.prod (your Let's Encrypt contact address)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep this volume
+      - caddy_config:/config
+    mem_limit: 128m
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pare
+      POSTGRES_USER: pare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pare -d pare"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  redis:
+    image: redis:8.8.5-alpine
+    restart: unless-stopped
+    # No persistence: a lost queue is rebuilt from PostgreSQL by the worker's sweeper.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  # Unmodified upstream image, run as a separate service (AGPL-3.0: no linking into PARE).
+  searxng:
+    image: searxng/searxng:2026.12.6-410179429
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env.prod}
+      SEARXNG_BASE_URL: http://searxng:8080/
+    volumes:
+      - ./infrastructure/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng_cache:/var/cache/searxng
+    mem_limit: 256m
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      WEB_BASE_URL: https://${PARE_DOMAIN}
+      PUBLIC_API_BASE_URL: https://${PARE_DOMAIN}
+      CORS_ORIGINS: https://${PARE_DOMAIN}
+      # The domain (through Caddy), "api" (internal) and 127.0.0.1 (the container health check).
+      ALLOWED_HOSTS: ${PARE_DOMAIN},api,localhost,127.0.0.1
+      SESSION_COOKIE_SECURE: "true"
+      # uvicorn runs with --proxy-headers; trust X-Forwarded-* from Caddy on the private network.
+      FORWARDED_ALLOW_IPS: "*"
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      PASSWORD_RESET_TOKEN_MINUTES: ${PASSWORD_RESET_TOKEN_MINUTES:-30}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-PARE <no-reply@localhost>}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      FOLLOWUP_RATE_LIMIT_PER_MINUTE: ${FOLLOWUP_RATE_LIMIT_PER_MINUTE:-10}
+    mem_limit: 512m
+    stop_grace_period: 20s
+
+  # Background jobs (ARQ). Same image as the API; the API container applies migrations.
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      target: worker # adds headless Chromium (Playwright) for reading pages
+    restart: unless-stopped
+    command: ["arq", "app.worker.WorkerSettings"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    healthcheck:
+      disable: true
+    mem_limit: 1g
+    shm_size: 512m
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      target: prod
+      args:
+        # Baked into the browser bundle at build time: the app calls its own origin over HTTPS.
+        NEXT_PUBLIC_API_URL: https://${PARE_DOMAIN:?Set PARE_DOMAIN in .env.prod}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 512m
+
+volumes:
+  pgdata:
+  searxng_cache:
+  caddy_data:
+  caddy_config:

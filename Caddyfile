@@ -1,0 +1,36 @@
+# PARE behind Caddy: automatic HTTPS for {$PARE_DOMAIN}, one origin for the web app and the API.
+# Used by docker-compose.prod.yml (see docs/DEPLOY.md).
+{
+	# Let's Encrypt account contact (required in .env.prod).
+	email {$ACME_EMAIL}
+}
+
+{$PARE_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# The API, including the live run status stream (server-sent events on
+	# /api/v1/runs/{id}/events). flush_interval -1 sends every event at once, and nothing here
+	# compresses API responses, so the stream is never buffered.
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	# Everything else is the Next.js web app.
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
