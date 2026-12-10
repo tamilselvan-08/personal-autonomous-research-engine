@@ -1,4 +1,4 @@
-"""The standard report layout (report-v2): pure layout rules, and a full run on PostgreSQL
+"""The standard report layout (report-v3): pure layout rules, and a full run on PostgreSQL
 where PARE builds the comparison table and gaps around the model's summary and findings."""
 
 import json
@@ -36,14 +36,14 @@ def test_sections_are_fixed_and_in_order() -> None:
     claims = [c("Acme", "website", "acme.example"), c("Beta", "website", "beta.example", "S2")]
     body = report_layout.compose_body(
         executive_summary="Two companies were found [S1][S2].",
-        key_findings=["- Acme's site is acme.example [S1].", "Beta's site is beta.example [S2]."],
+        key_takeaways=["- Acme's site is acme.example [S1].", "Beta's site is beta.example [S2]."],
         claims=claims,
         fields=FIELDS,
         counts={"unsupported": 3, "extraction_failed": 1},
     )
     assert _sections(body) == [
         "Executive summary",
-        "Key findings",
+        "Key takeaways",
         "Comparison table",
         "Gaps and unsupported claims",
     ]
@@ -61,7 +61,7 @@ def test_table_only_with_two_or_more_entities() -> None:
     one = [c("Acme", "website", "acme.example"), c("Acme", "founded_year", "2019")]
     body = report_layout.compose_body(
         executive_summary="Acme [S1].",
-        key_findings=["Acme [S1]."],
+        key_takeaways=["Acme [S1]."],
         claims=one,
         fields=FIELDS,
         counts={},
@@ -111,25 +111,49 @@ def test_long_cells_and_many_entities_are_capped() -> None:
 
 def test_no_findings_body_uses_the_same_layout() -> None:
     body = report_layout.no_findings_body(FIELDS, {"unsupported": 1})
-    assert _sections(body) == ["Executive summary", "Key findings", "Gaps and unsupported claims"]
+    assert _sections(body) == ["Executive summary", "Key takeaways", "Gaps and unsupported claims"]
     assert report_layout.NO_FINDINGS_SUMMARY in body
     assert "1 value was found but couldn't be matched" in body
 
 
-def test_uncited_findings_are_listed() -> None:
-    assert report_layout.uncited_findings(["Has one [S2].", "Has none.", " "]) == ["Has none."]
+def test_uncited_takeaways_are_listed() -> None:
+    assert report_layout.uncited_takeaways(["Has one [S2].", "Has none.", " "]) == ["Has none."]
 
 
-def test_prompt_v2_asks_for_structured_parts_only() -> None:
-    assert REPORT_PROMPT_VERSION == "report-v2"
-    prompt = build_report_prompt(objective="o", fields=FIELDS, findings=[], sources=[])
-    system = prompt.messages[0].content
-    assert '"executive_summary"' in system and '"key_findings"' in system
-    assert "NO URLs" in system and "PARE adds the comparison table" in system
-    parsed = ReportDraft.model_validate(
-        {"title": "T", "executive_summary": "S [S1].", "key_findings": ["F [S1]."]}
+def test_prompt_v3_asks_for_patterns_not_table_rows() -> None:
+    assert REPORT_PROMPT_VERSION == "report-v3"
+    prompt = build_report_prompt(
+        objective="o",
+        fields=FIELDS,
+        findings=[],
+        sources=[],
+        entity_count=4,
+        comparison_table_shown=True,
     )
-    assert parsed.key_findings == ["F [S1]."]
+    system, user = prompt.messages[0].content, prompt.messages[1].content
+    assert '"executive_summary"' in system and '"key_takeaways"' in system
+    assert "NO URLs" in system and "PARE adds the comparison table" in system
+    assert "do NOT repeat single rows" in system and "patterns across the entities" in system
+    # The layout facts come from PARE, outside the untrusted block.
+    layout = user.split("<<<UNTRUSTED_")[0]
+    assert '"entity_count": 4' in layout and '"comparison_table_shown": true' in layout
+    parsed = ReportDraft.model_validate(
+        {"title": "T", "executive_summary": "S [S1].", "key_takeaways": ["F [S1]."]}
+    )
+    assert parsed.key_takeaways == ["F [S1]."]
+    # A report-v2 style reply still parses.
+    old = ReportDraft.model_validate(
+        {"title": "T", "executive_summary": "S [S1].", "key_findings": ["G [S1]."]}
+    )
+    assert old.key_takeaways == ["G [S1]."]
+
+
+def test_table_flag_follows_the_entities() -> None:
+    one = [c("Acme", "website", "acme.example")]
+    two = [*one, c("Beta", "website", "beta.example", "S2")]
+    assert report_layout.entity_count(two) == 2
+    assert not report_layout.shows_comparison_table(one, FIELDS)
+    assert report_layout.shows_comparison_table(two, FIELDS)
 
 
 # --- a full run -----------------------------------------------------------------------------------
@@ -169,9 +193,9 @@ def test_run_report_has_the_standard_layout_with_a_table(
                 {
                     "title": "Two AI startups",
                     "executive_summary": "Acme and Beta Labs raised money [S1].",
-                    "key_findings": [
-                        "Acme raised 10 million dollars [S1].",
-                        "Beta Labs was founded in 2019 [S1].",
+                    "key_takeaways": [
+                        "Both startups raised money, Acme the most [S1].",
+                        "One of the two lists a founding year [S1].",
                     ],
                 }
             )
@@ -182,12 +206,12 @@ def test_run_report_has_the_standard_layout_with_a_table(
     )
     assert outcome == "completed"
     report = _report(factory, run.id)
-    assert report is not None and report.prompt_version == "report-v2"
+    assert report is not None and report.prompt_version == "report-v3"
     md = report.content_markdown
     assert [line for line in md.splitlines() if line.startswith("#")] == [
         "# Two AI startups",
         "## Executive summary",
-        "## Key findings",
+        "## Key takeaways",
         "## Comparison table",
         "## Gaps and unsupported claims",
         "## Sources",
@@ -200,11 +224,13 @@ def test_run_report_has_the_standard_layout_with_a_table(
     # founded_year isn't a plan field and the website quote isn't on the page.
     assert "2 values were found but couldn't be matched word for word" in md
     # The model was asked for parts, never for the table or gaps.
-    system = _prompts(adapter, "report-model")[0][0].content
-    assert "key_findings" in system
+    first = _prompts(adapter, "report-model")[0]
+    assert "key_takeaways" in first[0].content
+    assert '"comparison_table_shown": true' in first[1].content
+    assert "- Both startups raised money, Acme the most [S1]." in md
 
 
-def test_uncited_key_finding_is_rejected_then_retried(
+def test_uncited_takeaway_is_rejected_then_retried(
     approved, adapter, ai, models, factory, settings
 ) -> None:  # type: ignore[no-untyped-def]
     adapter.script(

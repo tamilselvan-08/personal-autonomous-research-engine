@@ -32,7 +32,7 @@ _TRAILING = ".,;:!?"
 @dataclass(frozen=True)
 class Violation:
     # UNRESOLVED_CITATION, MALFORMED_CITATION, UNCAPTURED_URL, FORBIDDEN_LINK, NO_CITATIONS
-    # (and UNCITED_FINDING, added by the report writer step for report-v2 key findings)
+    # (and UNCITED_FINDING, added by the report writer step for report key takeaways)
     code: str
     detail: str
 

@@ -52,7 +52,7 @@ def finished(approved, auth_client, sender, adapter, ai, models, factory, settin
                 {
                     "title": NASTY_TITLE,
                     "executive_summary": "Acme raised 10 million dollars [S1].",
-                    "key_findings": ["Acme raised 10 million dollars [S1]."],
+                    "key_takeaways": ["Acme raised 10 million dollars [S1]."],
                 }
             )
         ],
@@ -98,7 +98,7 @@ def test_json_export_has_report_sources_and_claims(finished, auth_client) -> Non
     data = response.json()
     assert data["format"] == "pare-report" and data["format_version"] == 1
     assert data["report"]["title"] == NASTY_TITLE
-    assert data["report"]["prompt_version"] == "report-v2"
+    assert data["report"]["prompt_version"] == "report-v3"
     assert [s["id"] for s in data["sources"]] == ["S1"] and data["sources"][0]["url"] == URL1
     values = {(c["entity"], c["field"]): c for c in data["claims"]}
     assert values[("Evil Co", "website")]["value"] == FORMULA  # raw value, not neutralised

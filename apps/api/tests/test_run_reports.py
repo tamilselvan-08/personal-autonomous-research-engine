@@ -37,9 +37,9 @@ def reply(*claims: dict) -> str:
 def draft(
     summary: str, title: str = "Bengaluru AI startups", findings: list[str] | None = None
 ) -> str:
-    """A report-v2 reply: the model writes the summary and key findings only."""
+    """A report-v3 reply: the model writes the summary and key takeaways only."""
     return json.dumps(
-        {"title": title, "executive_summary": summary, "key_findings": findings or [summary]}
+        {"title": title, "executive_summary": summary, "key_takeaways": findings or [summary]}
     )
 
 
@@ -104,7 +104,7 @@ def test_run_extracts_checks_quotes_and_saves_a_guarded_report(
     assert f"- [S1] [Title of {URL1}]" not in report.content_markdown  # title made safe
     assert f"({URL1})" in report.content_markdown  # PARE's Sources section links S1
     assert URL2 not in report.content_markdown  # S2 is not cited, so not listed
-    assert report.prompt_version == "report-v2" and report.model_identifier == "report-model"
+    assert report.prompt_version == "report-v3" and report.model_identifier == "report-model"
 
     done, task_status = _state(factory, run.id)
     assert task_status is TaskStatus.COMPLETED

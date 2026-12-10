@@ -44,19 +44,44 @@ def extract_reply(messages: list[dict]) -> str:
 
 
 def report_reply(messages: list[dict]) -> str:
-    """A report-v2 reply: title, executive summary and key findings (PARE adds the rest)."""
+    """A report-v3 reply (title, executive summary, key takeaways), or a follow-up answer when
+    the payload holds a question (follow-ups use the same summarizer role)."""
     data = _payload(messages)
+    if "question" in data:
+        return followup_reply(data)
     findings = data.get("findings") or []
-    items = [
-        f"{f.get('entity')}: {f.get('field')} is {f.get('value')} [{f.get('source')}]."
-        for f in findings[:12]
+    entities = {f.get("entity") for f in findings}
+    by_field: dict[str, list[str]] = {}
+    for f in findings:
+        by_field.setdefault(str(f.get("field")), []).append(str(f.get("source")))
+    takeaways = [
+        f"{len(set(ids))} of {len(entities)} entities have a verified {field} "
+        + "".join(f"[{i}]" for i in sorted(set(ids), key=lambda x: int(x[1:]))[:6])
+        + "."
+        for field, ids in list(by_field.items())[:6]
     ]
-    first = items[0] if items else "Nothing was verified."
+    first = takeaways[0] if takeaways else "Nothing was verified."
     summary = f"The stub found {len(findings)} verified values. {first}"
     return json.dumps(
         {
             "title": "Research report (stub)",
             "executive_summary": summary,
-            "key_findings": items or [first],
+            "key_takeaways": takeaways or [first],
         }
+    )
+
+
+def followup_reply(data: dict) -> str:
+    """Answers with the first excerpt whose source shares a word with the question."""
+    words = {w for w in re.findall(r"[a-z0-9]{4,}", str(data.get("question", "")).lower())}
+    for excerpt in data.get("excerpts") or []:
+        text = " ".join(str(excerpt.get("text") or "").split())
+        if words & set(re.findall(r"[a-z0-9]{4,}", text.lower())):
+            sentence = text.split(". ")[0][:300]
+            return json.dumps(
+                {"answer": f"According to {excerpt.get('id')}: {sentence} [{excerpt.get('id')}].",
+                 "answerable": True}
+            )
+    return json.dumps(
+        {"answer": "The captured sources don't answer this question.", "answerable": False}
     )

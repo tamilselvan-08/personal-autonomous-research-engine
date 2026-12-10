@@ -139,18 +139,18 @@ def gaps(
 def compose_body(
     *,
     executive_summary: str,
-    key_findings: Sequence[str],
+    key_takeaways: Sequence[str],
     claims: Sequence[Mapping[str, Any]],
     fields: Sequence[str],
     counts: Mapping[str, int],
 ) -> str:
     """The report body (without the title and Sources, which PARE adds around it)."""
-    findings = [_one_line(f) for f in key_findings if f.strip()]
+    takeaways = [_one_line(t) for t in key_takeaways if t.strip()]
     parts = [
         "## Executive summary",
         " ".join(executive_summary.split()) or NO_FINDINGS_SUMMARY,
-        "## Key findings",
-        "\n".join(f"- {f}" for f in findings) if findings else "None.",
+        "## Key takeaways",
+        "\n".join(f"- {t}" for t in takeaways) if takeaways else "None.",
     ]
     table = comparison_table(claims, fields)
     if table:
@@ -162,13 +162,22 @@ def compose_body(
 def no_findings_body(fields: Sequence[str], counts: Mapping[str, int]) -> str:
     return compose_body(
         executive_summary=NO_FINDINGS_SUMMARY,
-        key_findings=[],
+        key_takeaways=[],
         claims=[],
         fields=fields,
         counts=counts,
     )
 
 
-def uncited_findings(key_findings: Sequence[str]) -> list[str]:
-    """Key findings without a citation id: each finding must cite its source."""
-    return [f for f in key_findings if f.strip() and not _CITATION.search(f)]
+def uncited_takeaways(key_takeaways: Sequence[str]) -> list[str]:
+    """Key takeaways without a citation id: each takeaway must cite its sources."""
+    return [t for t in key_takeaways if t.strip() and not _CITATION.search(t)]
+
+
+def entity_count(claims: Iterable[Mapping[str, Any]]) -> int:
+    return len(_entities(claims))
+
+
+def shows_comparison_table(claims: Sequence[Mapping[str, Any]], fields: Sequence[str]) -> bool:
+    """Whether the body will contain the comparison table (the prompt tells the model so)."""
+    return comparison_table(claims, fields) is not None

@@ -15,7 +15,7 @@ Point an "OpenAI-compatible endpoint" provider at one of these base URLs:
                                        request (planner_stub.py; not an AI, but always on topic)
     http://127.0.0.1:9911/badplan/v1   replies with JSON that is not a valid plan (repairs fail)
     http://127.0.0.1:9911/extractor/v1 extractor role: quotes the page's first sentence verbatim
-    http://127.0.0.1:9911/report/v1    summarizer role: lists the findings with their [Sn] ids
+    http://127.0.0.1:9911/report/v1    summarizer role: takeaways with their [Sn] ids, and follow-up answers
                                        (research_stub.py; not an AI)
 
 From the Docker stack use host.docker.internal instead of 127.0.0.1 and start the stub with

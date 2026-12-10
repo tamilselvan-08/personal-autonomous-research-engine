@@ -421,6 +421,8 @@ async def step_format(
         for n in cited_sources
         if n in captured
     ]
+    entities = report_layout.entity_count(claims)
+    table_shown = report_layout.shows_comparison_table(claims, field_names)
     while len(rejections) < settings.report_max_format_attempts:
         if lost.is_set():
             raise LeaseLostError("lease lost during format")
@@ -430,6 +432,8 @@ async def step_format(
             findings=claims,
             sources=source_list,
             violations=rejections[-1] if rejections else None,
+            entity_count=entities,
+            comparison_table_shown=table_shown,
         )
         try:
             result = await asyncio.to_thread(
@@ -450,7 +454,7 @@ async def step_format(
         title = " ".join(draft_data.title.split())
         body = report_layout.compose_body(
             executive_summary=draft_data.executive_summary,
-            key_findings=draft_data.key_findings,
+            key_takeaways=draft_data.key_takeaways,
             claims=claims,
             fields=field_names,
             counts=counts,
@@ -460,8 +464,8 @@ async def step_format(
         sources = report_service.sources_section(captured, numbers)
         violations = check_report(heading_body, sources, guard_map, require_citation=True)
         violations += [
-            Violation("UNCITED_FINDING", finding)
-            for finding in report_layout.uncited_findings(draft_data.key_findings)
+            Violation("UNCITED_FINDING", takeaway)
+            for takeaway in report_layout.uncited_takeaways(draft_data.key_takeaways)
         ]
         if not violations:
             meta = _meta(result, prompt.prompt_version)
