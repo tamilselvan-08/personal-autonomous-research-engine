@@ -29,3 +29,5 @@ class WorkerSettings:
     # ARQ re-delivers after a worker restart finds the run already handled and skips it.
     max_tries = 1
     allow_abort_jobs = True
+    # Refreshes the Redis health-check key the Browser Manager reads as "worker online".
+    health_check_interval = _settings.worker_health_check_seconds
