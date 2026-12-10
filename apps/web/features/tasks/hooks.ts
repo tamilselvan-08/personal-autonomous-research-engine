@@ -57,3 +57,17 @@ export function useDeleteTask() {
     },
   });
 }
+
+/** File a task in a project (or none). Refreshes the task, task lists and projects. */
+export function useMoveTask() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateTasks();
+  return useMutation({
+    mutationFn: ({ id, projectId }: { id: string; projectId: string | null }) =>
+      api.tasks.move(id, projectId),
+    onSuccess: (task) => {
+      qc.setQueryData(queryKeys.task(task.id), task);
+      invalidate();
+    },
+  });
+}

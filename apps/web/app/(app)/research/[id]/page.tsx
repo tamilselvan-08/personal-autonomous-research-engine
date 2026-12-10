@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Lock, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, FolderInput, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
@@ -8,12 +8,19 @@ import { Suspense, useCallback, useMemo, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { PlanPanel } from "@/features/plans/plan-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { choiceFromParams } from "@/features/runs/schedule-presets";
 import { DeleteTaskDialog } from "@/features/tasks/delete-task-dialog";
 import { useTask } from "@/features/tasks/hooks";
+import { MoveTaskDialog } from "@/features/tasks/move-task-dialog";
 import { StatusBadge } from "@/features/tasks/status-badge";
 import { ApiError, errorMessage } from "@/lib/api-client";
 import { STATUS_META } from "@/lib/status";
@@ -107,6 +114,7 @@ function TaskDetail() {
   }, [router, id, every, runs]);
   const task = useTask(id);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   if (task.isPending) {
     return (
@@ -142,6 +150,18 @@ function TaskDetail() {
                 </Link>
               </Button>
             ) : null}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="More actions">
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setMoving(true)}>
+                  <FolderInput /> Move to project…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               variant="outline"
               className="text-destructive hover:text-destructive"
@@ -220,6 +240,7 @@ function TaskDetail() {
         onOpenChange={setConfirmDelete}
         onDeleted={() => router.replace("/research")}
       />
+      {moving ? <MoveTaskDialog task={t} open onOpenChange={setMoving} /> : null}
     </>
   );
 }

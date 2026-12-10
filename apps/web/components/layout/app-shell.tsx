@@ -2,7 +2,7 @@
 
 import { LogOut, Menu, Monitor, Moon, Sun, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -16,9 +16,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { BackendStatusBanner } from "@/components/layout/backend-status";
-import { NAV_SECTIONS, isActive } from "@/components/layout/nav";
+import { Sidebar } from "@/components/layout/sidebar";
 import { useAuth } from "@/hooks/use-auth";
-import { cn } from "@/lib/utils";
 
 function Brand() {
   return (
@@ -31,49 +30,6 @@ function Brand() {
       </span>
       <span>PARE</span>
     </Link>
-  );
-}
-
-function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
-  const pathname = usePathname();
-  return (
-    <nav aria-label="Main" className="flex flex-col gap-5">
-      {NAV_SECTIONS.map((section) => (
-        <div key={section.label} className="space-y-1">
-          <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            {section.label}
-          </p>
-          <ul className="space-y-0.5">
-            {section.items.map((item) => {
-              const active = isActive(pathname, item.href);
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
-                      active
-                        ? "bg-card font-medium text-foreground shadow-xs ring-1 ring-border"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    <item.icon className="size-4" aria-hidden />
-                    <span className="flex-1">{item.label}</span>
-                    {item.comingSoon ? (
-                      <span className="rounded border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Soon
-                      </span>
-                    ) : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </nav>
   );
 }
 
@@ -151,9 +107,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r bg-sidebar px-3 py-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-4 border-r bg-sidebar px-3 py-4 lg:flex">
         <Brand />
-        <SidebarNav />
+        <Sidebar />
       </aside>
 
       {mobileOpen ? (
@@ -164,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="absolute inset-0 bg-black/40"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col gap-6 border-r bg-sidebar px-3 py-4">
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col gap-4 border-r bg-sidebar px-3 py-4">
             <div className="flex items-center justify-between">
               <Brand />
               <Button
@@ -176,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <X />
               </Button>
             </div>
-            <SidebarNav onNavigate={() => setMobileOpen(false)} />
+            <Sidebar onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       ) : null}
