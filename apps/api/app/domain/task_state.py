@@ -20,7 +20,8 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.PAUSED: frozenset({S.RUNNING, S.CANCELLED}),
     S.COMPLETED: frozenset({S.QUEUED}),
     S.FAILED: frozenset({S.QUEUED}),
-    S.CANCELLED: frozenset(),
+    # A task whose run was cancelled can be run again (migration 0011 era; no schema change).
+    S.CANCELLED: frozenset({S.QUEUED}),
 }
 
 # Editing a task awaiting approval moves it back to draft (PRD §8.1); plans are kept.

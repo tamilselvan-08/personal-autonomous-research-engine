@@ -59,7 +59,7 @@ from app.services.ai_service import get_ai_service
 from app.services.extraction_prompt import ExtractionReply, build_extraction_prompt
 from app.services.report_prompt import ReportDraft, build_report_prompt
 from app.services.report_service import CallMeta, ReportRejectedError
-from app.services.run_service import LeaseLostError
+from app.services.run_service import LeaseLostError, RunCancelledError
 from app.services.source_service import RunPlan, RunPlanError, SourceHit
 
 logger = logging.getLogger("pare.worker")
@@ -147,15 +147,33 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 async def _keep_lease(
-    ctx: dict[str, Any], run_id: uuid.UUID, lost: asyncio.Event, interval: float
+    ctx: dict[str, Any],
+    run_id: uuid.UUID,
+    lost: asyncio.Event,
+    interval: float,
+    on_cancel: Callable[[], None] | None = None,
 ) -> None:
+    """Heartbeat every ``interval`` seconds and check for a cancel more often.
+
+    A lost lease sets ``lost`` (the steps stop at their next check). A cancel also calls
+    ``on_cancel``, which interrupts the step in progress (a page load or an AI call).
+    """
     settings: Settings = ctx["settings"]
+    check = min(interval, settings.run_cancel_check_seconds)
+    loop = asyncio.get_running_loop()
+    next_beat = loop.time() + interval
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(check)
         try:
-            await _db(ctx, run_service.heartbeat, settings, run_id, ctx["worker_id"])
-        except LeaseLostError:
+            if await _db(ctx, run_service.is_cancelled, run_id):
+                raise RunCancelledError(f"run {run_id} was cancelled")
+            if loop.time() >= next_beat:
+                await _db(ctx, run_service.heartbeat, settings, run_id, ctx["worker_id"])
+                next_beat = loop.time() + interval
+        except LeaseLostError as exc:
             lost.set()
+            if isinstance(exc, RunCancelledError) and on_cancel is not None:
+                on_cancel()
             return
 
 
@@ -549,16 +567,29 @@ async def execute_run(ctx: dict[str, Any], run_id: str) -> str:
     checkpoint: Checkpoint = dict(run.checkpoint or {})
     done: list[str] = list(checkpoint.get("completed_steps", []))
     lost = asyncio.Event()
+    cancelled = False
+    work: asyncio.Task[None] | None = None
+
+    def on_cancel() -> None:
+        # The user cancelled: stop the step in progress now rather than at its next check.
+        nonlocal cancelled
+        cancelled = True
+        if work is not None:
+            work.cancel()
+
     keeper = asyncio.create_task(
-        _keep_lease(ctx, rid, lost, interval=max(1.0, settings.run_lease_seconds / 3))
+        _keep_lease(
+            ctx, rid, lost, interval=max(1.0, settings.run_lease_seconds / 3), on_cancel=on_cancel
+        )
     )
 
     async def save(step: str, data: Checkpoint) -> None:
         await _db(ctx, run_service.save_checkpoint, settings, rid, worker_id, step, data)
 
     step = "start"
-    try:
-        build_pipeline(ctx)
+
+    async def run_steps() -> None:
+        nonlocal step, checkpoint
         plan = await _db(ctx, source_service.load_run_plan, rid)
         for step in STEPS:
             if lost.is_set():
@@ -570,8 +601,24 @@ async def execute_run(ctx: dict[str, Any], run_id: str) -> str:
             checkpoint = {**checkpoint, "completed_steps": list(done)}
             await save(step, checkpoint)
         await _db(ctx, run_service.complete_run, rid, worker_id)
+
+    try:
+        build_pipeline(ctx)
+        work = asyncio.create_task(run_steps())
+        if cancelled:  # cancelled before the steps started
+            work.cancel()
+        await work
         logger.info("run completed", extra={"run_id": run_id, "attempt": run.attempt})
         return "completed"
+    except asyncio.CancelledError:
+        if not cancelled:
+            # ARQ stopped the job (timeout or shutdown): the lease expires; recovery retries.
+            raise
+        logger.info("run cancelled; stopped", extra={"run_id": run_id, "step": step})
+        return "cancelled"
+    except RunCancelledError:
+        logger.info("run cancelled; stopped", extra={"run_id": run_id, "step": step})
+        return "cancelled"
     except LeaseLostError:
         logger.warning("run lease lost; stopping", extra={"run_id": run_id})
         return "lease_lost"
@@ -608,6 +655,8 @@ async def _fail(
             message=message,
             retryable=retryable,
         )
+    except RunCancelledError:
+        return "cancelled"
     except LeaseLostError:
         return "lease_lost"
     return "retrying" if requeued else "failed"

@@ -1,5 +1,5 @@
-"""Execution API: start runs, read their status, sources, claims and report, stream live
-status (SSE), and set a task's recurring schedule.
+"""Execution API: start and cancel runs, read their status, sources, claims and report,
+stream live status (SSE), and set a task's recurring schedule.
 
 Long work never runs here: starting a run only inserts a ``queued`` row and sends a job
 message; the ARQ worker does the rest. If Redis is down the run still starts, and the
@@ -101,6 +101,20 @@ def list_runs(
 @router.get("/runs/{run_id}", response_model=RunOut, summary="Run status")
 def get_run(run_id: uuid.UUID, user: CurrentUser, db: DbSession) -> RunOut:
     return run_query_service.get_run(db, user.id, run_id)
+
+
+@router.post(
+    "/runs/{run_id}/cancel",
+    response_model=RunOut,
+    summary="Cancel a queued or running run",
+    responses={409: {"model": ErrorResponse}},
+)
+def cancel_run(run_id: uuid.UUID, user: CurrentUser, db: DbSession) -> RunOut:
+    """Stops the run. Pages already read are kept; no report is written. Cancelling twice
+    is harmless; a finished run can't be cancelled (409 RUN_NOT_CANCELLABLE). The task's
+    schedule, if any, keeps running."""
+    run = run_service.cancel_run(db, user.id, run_id)
+    return run_query_service.run_out(db, run)
 
 
 @router.get(

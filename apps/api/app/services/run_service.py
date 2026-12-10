@@ -27,17 +27,23 @@ from app.core.errors import AppError, ConflictError, NotFoundError
 from app.models import ResearchTask, TaskRun, TaskStatus
 from app.models.enums import RunStatus, RunTrigger
 from app.schemas.plan import EligibilityOut
-from app.services import task_service
+from app.services import audit_service, task_service
 from app.services.execution_eligibility import check_execution_eligibility
 
 ACTIVE_RUN_STATUSES = (RunStatus.QUEUED.value, RunStatus.RUNNING.value)
 # A finished task may be run again; its approval is checked again.
-RERUNNABLE_TASK_STATUSES = (TaskStatus.COMPLETED, TaskStatus.FAILED)
+RERUNNABLE_TASK_STATUSES = (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED)
 ERROR_MESSAGE_MAX = 1000
+# Task statuses a cancelled run moves the task out of (to CANCELLED).
+_CANCELLABLE_TASK_STATUSES = (TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.PAUSED)
 
 
 class LeaseLostError(Exception):
     """The worker no longer owns this run (lease expired or taken over). Stop working on it."""
+
+
+class RunCancelledError(LeaseLostError):
+    """The user cancelled the run. The worker stops; nothing more is saved for it."""
 
 
 @dataclass(frozen=True)
@@ -222,6 +228,9 @@ def claim_run(
 
 def lock_owned_run(db: Session, run_id: uuid.UUID, worker_id: str, now: datetime) -> TaskRun:
     run = db.scalar(select(TaskRun).where(TaskRun.id == run_id).with_for_update())
+    if run is not None and run.status == RunStatus.CANCELLED.value:
+        db.rollback()
+        raise RunCancelledError(f"run {run_id} was cancelled")
     if (
         run is None
         or run.status != RunStatus.RUNNING.value
@@ -286,8 +295,65 @@ def complete_run(
     db.commit()
 
 
+def is_cancelled(db: Session, run_id: uuid.UUID) -> bool:
+    """Cheap read the worker polls between heartbeats (no lock, no write)."""
+    status = db.scalar(select(TaskRun.status).where(TaskRun.id == run_id))
+    db.rollback()
+    return status == RunStatus.CANCELLED.value
+
+
+def cancel_run(
+    db: Session, owner_id: uuid.UUID, run_id: uuid.UUID, now: datetime | None = None
+) -> TaskRun:
+    """Cancel a queued or running run. Commits.
+
+    Only the run's owner may cancel (404 otherwise). Cancelling twice is a no-op; a run that
+    already completed or failed can't be cancelled (409 RUN_NOT_CANCELLABLE). Redis is not
+    touched: a queued job message later finds the run cancelled and skips it, and a running
+    worker sees it at its next check or write (``RunCancelledError``) and stops.
+    """
+    now = now or utcnow()
+    run = db.scalar(
+        select(TaskRun).where(TaskRun.id == run_id, TaskRun.owner_id == owner_id).with_for_update()
+    )
+    if run is None:
+        db.rollback()
+        raise NotFoundError("Run not found.")
+    if run.status == RunStatus.CANCELLED.value:
+        db.rollback()
+        return run
+    if run.status not in ACTIVE_RUN_STATUSES:
+        db.rollback()
+        raise ConflictError(
+            "This run already finished and can't be cancelled.",
+            code="RUN_NOT_CANCELLABLE",
+            details={"status": run.status},
+        )
+    task = _lock_task(db, run.task_id)
+    previous = run.status
+    run.status = RunStatus.CANCELLED.value
+    run.finished_at = now
+    _end_lease(run)
+    _count_scheduled_run(run, task)
+    if task.status in _CANCELLABLE_TASK_STATUSES:
+        task_service.transition(
+            db, task, TaskStatus.CANCELLED, actor_id=owner_id, reason="run cancelled"
+        )
+    audit_service.record(
+        db,
+        actor_id=owner_id,
+        action="run.cancelled",
+        entity_type="task_run",
+        entity_id=run.id,
+        data={"task_id": str(task.id), "from_status": previous, "step": run.current_step},
+    )
+    db.commit()
+    return run
+
+
 def _count_scheduled_run(run: TaskRun, task: ResearchTask) -> None:
-    """A scheduled run that ended (completed or failed for good) counts toward max_runs."""
+    """A scheduled run that ended (completed, cancelled or failed for good) counts toward
+    max_runs."""
     if run.trigger == RunTrigger.SCHEDULE.value:
         task.runs_completed += 1
 
