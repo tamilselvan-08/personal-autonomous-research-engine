@@ -149,33 +149,7 @@ export function TaskForm({ initial, submitLabel, onSubmit, onCancel }: TaskFormP
           <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
         </summary>
         <div className="space-y-4 border-t px-3 py-4">
-          <p className="text-[13px] text-muted-foreground">
-            The planner keeps these exactly. Limits are hard limits: a plan may stay below them
-            but never above.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="target-count" label="Target count" error={errors.targetCount} hint="How many entities to find.">
-              <Input id="target-count" inputMode="numeric" value={hints.targetCount} onChange={(e) => setHint("targetCount")(e.target.value)} aria-invalid={!!errors.targetCount} />
-            </Field>
-            <Field id="max-entities" label="Maximum entities" error={errors.maxEntities}>
-              <Input id="max-entities" inputMode="numeric" value={hints.maxEntities} onChange={(e) => setHint("maxEntities")(e.target.value)} aria-invalid={!!errors.maxEntities} />
-            </Field>
-            <Field id="max-minutes" label="Maximum run time (minutes)" error={errors.maxMinutes}>
-              <Input id="max-minutes" inputMode="numeric" value={hints.maxMinutes} onChange={(e) => setHint("maxMinutes")(e.target.value)} aria-invalid={!!errors.maxMinutes} />
-            </Field>
-            <Field id="max-cost" label="Maximum AI cost (USD)" error={errors.maxCost}>
-              <Input id="max-cost" inputMode="decimal" value={hints.maxCost} onChange={(e) => setHint("maxCost")(e.target.value)} aria-invalid={!!errors.maxCost} />
-            </Field>
-          </div>
-          <Field id="required-fields" label="Required data fields" error={errors.requiredFields} hint="Separate with commas, e.g. company name, website, total funding.">
-            <Input id="required-fields" value={hints.requiredFields} onChange={(e) => setHint("requiredFields")(e.target.value)} aria-invalid={!!errors.requiredFields} />
-          </Field>
-          <Field id="verification" label="Verification requirements" hint="e.g. Confirm funding with two independent sources.">
-            <Textarea id="verification" rows={2} value={hints.verificationRequirements} onChange={(e) => setHint("verificationRequirements")(e.target.value)} />
-          </Field>
-          <Field id="constraints" label="Scope and constraints" hint="e.g. Only companies founded after 2018; exclude subsidiaries.">
-            <Textarea id="constraints" rows={2} value={hints.scopeConstraints} onChange={(e) => setHint("scopeConstraints")(e.target.value)} />
-          </Field>
+          <HintFields hints={hints} setHint={setHint} errors={errors} />
         </div>
       </details>
 
@@ -196,5 +170,48 @@ export function TaskForm({ initial, submitLabel, onSubmit, onCancel }: TaskFormP
         ) : null}
       </div>
     </form>
+  );
+}
+
+/** The planning-hint inputs, shared by the task form and New Research's Advanced options. */
+export function HintFields({
+  hints,
+  setHint,
+  errors,
+}: {
+  hints: HintFormValues;
+  setHint: (key: keyof HintFormValues) => (value: string) => void;
+  errors: TaskFormErrors;
+}) {
+  return (
+    <>
+      <p className="text-[13px] text-muted-foreground">
+        The planner keeps these exactly. Limits are hard limits: a plan may stay below them
+        but never above.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="target-count" label="Target count" error={errors.targetCount} hint="How many entities to find.">
+          <Input id="target-count" inputMode="numeric" value={hints.targetCount} onChange={(e) => setHint("targetCount")(e.target.value)} aria-invalid={!!errors.targetCount} />
+        </Field>
+        <Field id="max-entities" label="Maximum entities" error={errors.maxEntities}>
+          <Input id="max-entities" inputMode="numeric" value={hints.maxEntities} onChange={(e) => setHint("maxEntities")(e.target.value)} aria-invalid={!!errors.maxEntities} />
+        </Field>
+        <Field id="max-minutes" label="Maximum run time (minutes)" error={errors.maxMinutes}>
+          <Input id="max-minutes" inputMode="numeric" value={hints.maxMinutes} onChange={(e) => setHint("maxMinutes")(e.target.value)} aria-invalid={!!errors.maxMinutes} />
+        </Field>
+        <Field id="max-cost" label="Maximum AI cost (USD)" error={errors.maxCost}>
+          <Input id="max-cost" inputMode="decimal" value={hints.maxCost} onChange={(e) => setHint("maxCost")(e.target.value)} aria-invalid={!!errors.maxCost} />
+        </Field>
+      </div>
+      <Field id="required-fields" label="Required data fields" error={errors.requiredFields} hint="Separate with commas, e.g. company name, website, total funding.">
+        <Input id="required-fields" value={hints.requiredFields} onChange={(e) => setHint("requiredFields")(e.target.value)} aria-invalid={!!errors.requiredFields} />
+      </Field>
+      <Field id="verification" label="Verification requirements" hint="e.g. Confirm funding with two independent sources.">
+        <Textarea id="verification" rows={2} value={hints.verificationRequirements} onChange={(e) => setHint("verificationRequirements")(e.target.value)} />
+      </Field>
+      <Field id="constraints" label="Scope and constraints" hint="e.g. Only companies founded after 2018; exclude subsidiaries.">
+        <Textarea id="constraints" rows={2} value={hints.scopeConstraints} onChange={(e) => setHint("scopeConstraints")(e.target.value)} />
+      </Field>
+    </>
   );
 }
