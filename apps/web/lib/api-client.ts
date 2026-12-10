@@ -118,6 +118,64 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return data as T;
 }
 
+/** The filename from a Content-Disposition header (RFC 5987 `filename*` first). */
+export function dispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      // fall through to the plain filename
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]+)"/i.exec(header) ?? /filename\s*=\s*([^;]+)/i.exec(header);
+  return plain?.[1]?.trim() ?? null;
+}
+
+/** GET a file with the session cookie and return it with the server's filename. */
+export async function apiDownload(
+  path: string,
+  query?: Query,
+): Promise<{ blob: Blob; filename: string | null }> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, query), { credentials: "include" });
+  } catch {
+    throw new NetworkError();
+  }
+  if (!response.ok) {
+    let data: unknown = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (isEnvelope(data)) {
+      const { code, message, details, request_id } = data.error;
+      throw new ApiError(response.status, code, message, details, request_id);
+    }
+    throw new ApiError(response.status, "HTTP_ERROR", `Download failed (${response.status}).`);
+  }
+  return {
+    blob: await response.blob(),
+    filename: dispositionFilename(response.headers.get("Content-Disposition")),
+  };
+}
+
+/** Hand a downloaded file to the browser's save flow. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError || error instanceof NetworkError) return error.message;
   return "Something went wrong. Please try again.";

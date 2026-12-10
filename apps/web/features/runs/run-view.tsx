@@ -2,7 +2,7 @@
 
 import { FileText, ListChecks, Play, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
 } from "@/features/runs/hooks";
 import { CancelRunButton } from "@/features/runs/cancel-run";
 import { runError } from "@/features/runs/labels";
+import { ReportExportMenu } from "@/features/runs/report-export";
 import { ReportMarkdown } from "@/features/runs/report-markdown";
 import { RunClaims } from "@/features/runs/run-claims";
 import { runHref } from "@/features/runs/run-controls";
@@ -25,6 +26,7 @@ import { RunProgress } from "@/features/runs/run-progress";
 import { RunSources } from "@/features/runs/run-sources";
 import { useTask } from "@/features/tasks/hooks";
 import { ApiError, errorMessage } from "@/lib/api-client";
+import { useStaggerIn } from "@/lib/motion";
 import { formatDateTime } from "@/lib/utils";
 import type { Run } from "@/types/api";
 
@@ -50,11 +52,14 @@ function ReportPanel({ run, onCite }: { run: Run; onCite: (id: string) => void }
   const r = report.data;
   return (
     <article aria-label="Report" className="space-y-4">
-      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-        <ShieldCheck className="size-3.5 text-success" aria-hidden />
-        Every citation and link passed the Citation Guard · {formatDateTime(r.created_at)}
-        {r.model_identifier ? ` · ${r.model_identifier}` : ""}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <ShieldCheck className="size-3.5 text-success" aria-hidden />
+          Every citation and link passed the Citation Guard · {formatDateTime(r.created_at)}
+          {r.model_identifier ? ` · ${r.model_identifier}` : ""}
+        </p>
+        <ReportExportMenu runId={run.id} />
+      </div>
       <ReportMarkdown
         content={r.content_markdown}
         citable={new Set(r.sources.map((s) => s.id))}
@@ -72,6 +77,8 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
   const again = useStartRun(taskId);
   const [tab, setTab] = useState<Tab | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
+  const panels = useRef<HTMLDivElement>(null);
+  useStaggerIn(panels, [run.isSuccess], ":scope > *");
 
   if (run.isPending) {
     return (
@@ -133,7 +140,7 @@ export function RunView({ taskId, runId }: { taskId: string; runId: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <div ref={panels} className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <Card className="h-fit lg:sticky lg:top-4">
           <CardContent>
             <RunProgress run={r} connection={connection} />
