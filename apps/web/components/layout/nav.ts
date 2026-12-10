@@ -30,7 +30,7 @@ export const NAV_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: "Configuration",
     items: [
       { href: "/ai-providers", label: "AI Providers", icon: Bot },
-      { href: "/browser-manager", label: "Browser Manager", icon: Globe, comingSoon: true },
+      { href: "/browser-manager", label: "Browser Manager", icon: Globe },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
