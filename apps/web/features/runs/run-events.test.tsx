@@ -71,10 +71,15 @@ describe("live run status over SSE", () => {
     state.run = FINISHED_RUN;
     act(() => es.emit("run", FINISHED_RUN));
     expect(es.closed).toBe(true);
-    expect(stepStates().every((s) => s === "done")).toBe(true);
+    // The finished run folds its steps into one line, and the report comes first.
+    const pill = screen.getByRole("button", { name: /^Completed in .* · \d+ sources?/ });
+    expect(pill).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Run steps" })).toBeNull();
     const report = await screen.findByRole("article", { name: "Report" });
     expect(within(report).getByRole("heading", { level: 2, name: "Bengaluru AI startups" })).toBeInTheDocument();
     expect(within(report).getByRole("table")).toBeInTheDocument();
+    act(() => pill.click());
+    expect(stepStates().every((s) => s === "done")).toBe(true);
     expect(screen.getByText("Finished")).toBeInTheDocument();
   });
 

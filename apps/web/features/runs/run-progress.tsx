@@ -50,7 +50,7 @@ function StepIcon({ state }: { state: StepState }) {
   return <Circle className={cn(cls, "text-muted-foreground/50")} aria-hidden />;
 }
 
-function elapsed(run: Run, now: Date): string | null {
+export function elapsed(run: Run, now: Date): string | null {
   if (!run.started_at) return null;
   const end = run.finished_at ? new Date(run.finished_at) : now;
   const seconds = Math.max(0, Math.round((end.getTime() - new Date(run.started_at).getTime()) / 1000));
