@@ -1,9 +1,9 @@
 "use client";
 
-import { Lock, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Lock, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { PlanPanel } from "@/features/plans/plan-panel";
 import { RunControls } from "@/features/runs/run-controls";
+import { choiceFromParams } from "@/features/runs/schedule-presets";
 import { DeleteTaskDialog } from "@/features/tasks/delete-task-dialog";
 import { useTask } from "@/features/tasks/hooks";
 import { StatusBadge } from "@/features/tasks/status-badge";
@@ -28,7 +29,7 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function HintsCard({ hints }: { hints: ResearchTask["hints"] }) {
+function hintRows(hints: ResearchTask["hints"]): [string, React.ReactNode][] {
   const rows: [string, React.ReactNode][] = [];
   if (hints.target_count) rows.push(["Target count", hints.target_count]);
   if (hints.required_fields.length)
@@ -48,28 +49,62 @@ function HintsCard({ hints }: { hints: ResearchTask["hints"] }) {
   if (hints.max_execution_minutes)
     rows.push(["Maximum run time", `${hints.max_execution_minutes} minutes`]);
   if (hints.max_ai_cost_usd != null) rows.push(["Maximum AI cost", `$${hints.max_ai_cost_usd}`]);
-  if (!rows.length) return null;
+  return rows;
+}
+
+/** Notes and planning hints, collapsed: they matter less once a plan exists. */
+function RequestDetails({ task }: { task: ResearchTask }) {
+  const rows = hintRows(task.hints);
+  if (!rows.length && !task.description) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Planning hints</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <dl className="grid gap-4 sm:grid-cols-2">
-          {rows.map(([label, value]) => (
-            <Meta key={label} label={label}>
-              {value}
-            </Meta>
-          ))}
-        </dl>
-      </CardContent>
-    </Card>
+    <details className="group rounded-xl border bg-card shadow-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-3 text-sm font-semibold">
+        <span>
+          Request details{" "}
+          <span className="font-normal text-muted-foreground">
+            ({[task.description ? "notes" : null, rows.length ? "planning hints" : null].filter(Boolean).join(", ")})
+          </span>
+        </span>
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="space-y-4 border-t px-5 py-4">
+        {task.description ? (
+          <Meta label="Notes">
+            <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">{task.description}</p>
+          </Meta>
+        ) : null}
+        {rows.length ? (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            {rows.map(([label, value]) => (
+              <Meta key={label} label={label}>
+                {value}
+              </Meta>
+            ))}
+          </dl>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
-export default function TaskDetailPage() {
+const PLAN_FIRST = new Set(["draft", "planning", "awaiting_approval"]);
+
+function TaskDetail() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const params = useSearchParams();
+  const autoGenerate = params.get("plan") === "1";
+  const every = params.get("every");
+  const runs = params.get("runs");
+  const initialSchedule = useMemo(() => choiceFromParams(every, runs), [every, runs]);
+  // Drop `plan=1` once generation has started, so a reload doesn't start another.
+  const onAutoGenerateStarted = useCallback(() => {
+    const rest = new URLSearchParams();
+    if (every) rest.set("every", every);
+    if (runs) rest.set("runs", runs);
+    const query = rest.toString();
+    router.replace(`/research/${id}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [router, id, every, runs]);
   const task = useTask(id);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -124,27 +159,29 @@ export default function TaskDetailPage() {
         <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Objective</CardTitle>
+              <CardTitle>Your request</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{t.objective}</p>
             </CardContent>
           </Card>
-          {t.description ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Notes</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                  {t.description}
-                </p>
-              </CardContent>
-            </Card>
-          ) : null}
-          <HintsCard hints={t.hints} />
-          <RunControls task={t} />
-          <PlanPanel task={t} />
+          {PLAN_FIRST.has(t.status) ? (
+            <>
+              <PlanPanel
+                task={t}
+                autoGenerate={autoGenerate}
+                onAutoGenerateStarted={onAutoGenerateStarted}
+                initialSchedule={initialSchedule}
+              />
+              <RunControls task={t} />
+            </>
+          ) : (
+            <>
+              <RunControls task={t} />
+              <PlanPanel task={t} />
+            </>
+          )}
+          <RequestDetails task={t} />
         </div>
 
         <Card className="h-fit">
@@ -184,5 +221,13 @@ export default function TaskDetailPage() {
         onDeleted={() => router.replace("/research")}
       />
     </>
+  );
+}
+
+export default function TaskDetailPage() {
+  return (
+    <Suspense>
+      <TaskDetail />
+    </Suspense>
   );
 }

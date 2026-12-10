@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PlanPanel } from "@/features/plans/plan-panel";
 import { formatRange } from "@/features/plans/plan-view";
 import { TASK, makePlan, summary } from "@/features/plans/test-fixtures";
 import type { ResearchPlan } from "@/types/api";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }));
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -137,6 +140,27 @@ describe("PlanPanel — generation", () => {
     expect(within(alert).getByRole("link", { name: "Open AI Providers" })).toHaveAttribute("href", "/ai-providers");
   });
 
+  it("generates the first plan by itself when New Research asks (?plan=1), once", async () => {
+    const { fetchMock } = fakeApi();
+    const started = vi.fn();
+    render(
+      <StrictMode>
+        <PlanPanel task={TASK} autoGenerate onAutoGenerateStarted={started} />
+      </StrictMode>,
+      { wrapper },
+    );
+    expect(await screen.findByText("Plan title v1")).toBeInTheDocument();
+    expect(posts(fetchMock)).toHaveLength(1);
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not auto-generate when a plan already exists", async () => {
+    const { fetchMock } = fakeApi([makePlan(1)]);
+    render(<PlanPanel task={{ ...TASK, status: "awaiting_approval" }} autoGenerate />, { wrapper });
+    expect(await screen.findByText("Version 1")).toBeInTheDocument();
+    expect(posts(fetchMock)).toHaveLength(0);
+  });
+
   it("does not offer generation for a task that can't be planned", async () => {
     fakeApi();
     render(<PlanPanel task={{ ...TASK, status: "approved" }} />, { wrapper });
@@ -149,10 +173,16 @@ describe("PlanPanel — viewing a plan", () => {
     fakeApi([makePlan(1)]);
     render(<PlanPanel task={{ ...TASK, status: "awaiting_approval" }} />, { wrapper });
 
+    const user = userEvent.setup();
     expect(await screen.findByText("Version 1")).toBeInTheDocument();
     expect(screen.getAllByText("Plan title v1").length).toBeGreaterThan(0);
     expect(screen.getByText("plan-model")).toBeInTheDocument();
     expect(screen.getByText("Find Bengaluru AI startups and their funding.")).toBeInTheDocument();
+    // The technical plan is collapsed until asked for.
+    const toggle = screen.getByRole("button", { name: /View full technical plan/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Which AI startups are based in Bengaluru?")).toBeNull();
+    await user.click(toggle);
     // Warnings from validation are visible, not hidden.
     expect(screen.getByText(/configurable defaults/)).toBeInTheDocument();
     // Scope
@@ -176,8 +206,8 @@ describe("PlanPanel — viewing a plan", () => {
     expect(screen.getByText(/not measured/)).toBeInTheDocument();
     expect(screen.getByText("28–160 pages")).toBeInTheDocument();
     expect(screen.getByText("Add founding year")).toBeInTheDocument();
-    // No approval in this phase.
-    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    // The one primary action.
+    expect(screen.getByRole("button", { name: /Approve & Run Now/ })).toBeEnabled();
   });
 
   it("lets you open earlier versions", async () => {

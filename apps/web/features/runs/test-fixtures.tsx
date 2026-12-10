@@ -173,6 +173,9 @@ export interface FakeState {
   run: Run;
   runs: RunSummary[];
   start?: () => Promise<Response>;
+  approve?: () => Promise<Response>;
+  reviewStarted?: boolean;
+  exportFile?: (format: string) => Promise<Response>;
 }
 
 /** An in-memory fake of the runs API, stubbed onto global fetch. */
@@ -221,6 +224,30 @@ export function fakeRunsApi(initial: Partial<FakeState> = {}) {
     if (path === "/runs/r1/claims") {
       const status = url.searchParams.get("status");
       return json(page(status ? CLAIMS.filter((c) => c.status === status) : CLAIMS));
+    }
+    if (path === "/research-plans/p1/review-decision" && method === "POST") {
+      state.reviewStarted = true;
+      return json({ id: "p1", status: "under_review" });
+    }
+    if (path === "/research-plans/p1/approve" && method === "POST") {
+      if (state.approve) return state.approve();
+      if (!state.reviewStarted)
+        return errorJson(409, "INVALID_PLAN_TRANSITION", "Start the review of this version before approving it.");
+      state.task = { ...state.task, status: "approved" };
+      return json({ id: "ap1", plan_id: "p1", status: "active" }, 201);
+    }
+    if (path === "/runs/r1/report/export") {
+      const format = url.searchParams.get("format") ?? "";
+      if (state.exportFile) return state.exportFile(format);
+      if (!state.run.report_id) return errorJson(404, "REPORT_NOT_READY", "This run has no report yet.");
+      return Promise.resolve(
+        new Response(`file:${format}`, {
+          status: 200,
+          headers: {
+            "Content-Disposition": `attachment; filename="pare-report-x-2026-12-10.${format}"; filename*=UTF-8''pare-report-caf%C3%A9-2026-12-10.${format}`,
+          },
+        }),
+      );
     }
     if (path === "/runs/r1/report")
       return state.run.report_id

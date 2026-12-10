@@ -1,10 +1,9 @@
 "use client";
 
-import { ClipboardCheck, History, RefreshCw, Sparkles } from "lucide-react";
+import { History, RefreshCw, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -18,9 +17,9 @@ import {
 import { Field, NativeSelect, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton, Spinner } from "@/components/ui/misc";
 import { useGeneratePlan, usePlan, usePlanVersions, useRegeneratePlan } from "@/features/plans/hooks";
-import { PlanView } from "@/features/plans/plan-view";
+import { PlanSummary } from "@/features/plans/plan-summary";
+import type { ScheduleChoice } from "@/features/runs/schedule-presets";
 import { ApiError, errorMessage } from "@/lib/api-client";
-import { planStatusMeta } from "@/features/plans/status";
 import { formatDateTime } from "@/lib/utils";
 import type { ResearchPlanSummary, ResearchTask } from "@/types/api";
 
@@ -154,7 +153,18 @@ function VersionPicker({
   );
 }
 
-export function PlanPanel({ task }: { task: ResearchTask }) {
+export function PlanPanel({
+  task,
+  autoGenerate = false,
+  onAutoGenerateStarted,
+  initialSchedule = null,
+}: {
+  task: ResearchTask;
+  /** Generate the first plan as soon as the panel loads (New Research sends `?plan=1`). */
+  autoGenerate?: boolean;
+  onAutoGenerateStarted?: () => void;
+  initialSchedule?: ScheduleChoice | null;
+}) {
   const generatingElsewhere = task.status === "planning";
   const versions = usePlanVersions(task.id, generatingElsewhere);
   const latestId = versions.data?.[0]?.id ?? null;
@@ -170,6 +180,16 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
   const busy = generate.isPending || regenerate.isPending;
   const canPlan = PLANNABLE.has(task.status) && !busy;
   const lastError = generate.error ?? regenerate.error;
+
+  // Fires once, even under React Strict Mode's double effects.
+  const autoFired = useRef(false);
+  const noVersions = versions.isSuccess && versions.data.length === 0;
+  useEffect(() => {
+    if (!autoGenerate || autoFired.current || !noVersions || task.status !== "draft") return;
+    autoFired.current = true;
+    generate.mutate(undefined);
+    onAutoGenerateStarted?.();
+  }, [autoGenerate, noVersions, task.status, generate, onAutoGenerateStarted]);
 
   const header = (
     <CardHeader className="sm:flex-row sm:items-start sm:justify-between">
@@ -243,44 +263,20 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
     <Card>
       {header}
       <CardContent className="space-y-5">
-        <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-1">
-            <p className="truncate text-sm font-semibold">{current?.content.title ?? latest.title}</p>
-            <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
-              {current ? (
-                <Badge tone={planStatusMeta(current.status).tone}>{planStatusMeta(current.status).label}</Badge>
-              ) : null}
-              {current ? (
-                <>
-                  <span>Version {current.version}</span>
-                  <span aria-hidden>·</span>
-                  <span>{formatDateTime(current.created_at)}</span>
-                  <span aria-hidden>·</span>
-                  <span>
-                    {current.planner_provider} / <code>{current.planner_model}</code>
-                    {current.routing_role === "default" ? " (default chain)" : ""}
-                  </span>
-                </>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">
-            <VersionPicker versions={list} value={planId ?? latest.id} onChange={setSelectedId} />
-            <Button size="sm" asChild>
-              <Link href={`/research/${task.id}/plans/${planId ?? latest.id}`}>
-                <ClipboardCheck /> Review plan
-              </Link>
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!canPlan}
-              onClick={() => setRegenOpen(true)}
-              title={PLANNABLE.has(task.status) ? undefined : "Only draft tasks or plans awaiting approval can be regenerated"}
-            >
-              <RefreshCw /> Regenerate
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-[12px] text-muted-foreground">
+            {current ? `Created ${formatDateTime(current.created_at)}` : null}
+          </span>
+          <VersionPicker versions={list} value={planId ?? latest.id} onChange={setSelectedId} />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!canPlan}
+            onClick={() => setRegenOpen(true)}
+            title={PLANNABLE.has(task.status) ? undefined : "Only draft tasks or plans awaiting approval can be regenerated"}
+          >
+            <RefreshCw /> Regenerate
+          </Button>
         </div>
 
         {busy || generatingElsewhere ? <Generating regenerating /> : null}
@@ -296,12 +292,16 @@ export function PlanPanel({ task }: { task: ResearchTask }) {
         ) : plan.isError ? (
           <ErrorState message={errorMessage(plan.error)} onRetry={() => void plan.refetch()} />
         ) : current ? (
-          <PlanView plan={current} />
+          <PlanSummary
+            task={task}
+            plan={current}
+            isLatest={current.id === latest.id}
+            initialSchedule={initialSchedule}
+          />
         ) : null}
 
         <p className="border-t pt-4 text-[12px] text-muted-foreground">
-          Review, edit, compare and approve the plan on its review page. Running research arrives
-          in a later release. Plan hash{" "}
+          Compare versions and see the approval history on the review page. Plan hash{" "}
           <code title={current?.content_hash}>{current?.content_hash.slice(0, 12)}</code>
         </p>
       </CardContent>
