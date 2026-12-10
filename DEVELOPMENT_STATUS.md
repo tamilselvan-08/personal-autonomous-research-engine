@@ -1,6 +1,6 @@
 # PARE — Development Status
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-10_
 
 | Phase (PRD §26) | Status |
 |---|---|
@@ -8,8 +8,84 @@ _Last updated: 2026-12-09_
 | 2. AI provider management | **Done** (Development Prompt 02 applied 2026-11-26), with open verification items below |
 | 3. Research planning (AI Research Planner) | **Done** (Development Prompt 03), with open verification items below |
 | 4. Plan review & human approval | **Done** (Development Prompt 04) |
-| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports, run cancellation and the Browser Manager status page are built |
+| 5. Search provider integration & source discovery | **In progress**: search, safe reading, captured sources, extraction, guarded reports, the Execution API and recurring schedules are built (below); the web UI for runs, schedules and reports, run cancellation, the Browser Manager status page, the standard report layout and report exports are built |
 | 6–7 | Not started |
+
+---
+
+## Sprint A — simpler research flow, standard reports, exports (2026-12-10)
+
+No database change (no migration; the next is still `0012`).
+
+### What was built
+- **Standard report layout (`report-v2`).** The `summarizer` model now returns only
+  structured parts (`title`, `executive_summary`, 1–20 `key_findings`, each ending in its
+  `[Sn]`). PARE assembles the body in a fixed order (`app/domain/report_layout.py`):
+  Executive summary, Key findings, a Comparison table (built by PARE from verified values,
+  only for two or more entities), Gaps and unsupported claims (fields nobody had, fields
+  missing per entity, how many values failed the quote check), then Sources. Every model
+  and provider gives the same shape. Text going into the table and gaps is neutralised
+  (schemes and `www.` stripped, brackets removed, Markdown escaped) so it can't form links
+  or fake citations. A finding without an `[Sn]` is a new `UNCITED_FINDING` violation and
+  gets the one retry. The Citation Guard checks the whole assembled body. Old `report-v1`
+  reports are unchanged.
+- **Exports: `GET /api/v1/runs/{id}/report/export?format=pdf|docx|csv|md|json`.**
+  - Owner only (404); `404 REPORT_NOT_READY` without a report; 422 for another format.
+  - Filename `pare-report-<title slug>-<date>.<ext>`, plain ASCII plus an RFC 5987
+    `filename*`; `Cache-Control: no-store` and `nosniff`. CORS exposes
+    `Content-Disposition` so the web app can read the name.
+  - PDF with reportlab (all text HTML-escaped; http(s) links only; tables repeat their
+    header row; footer "PARE report · date · page N"). Font: `PDF_FONT_PATH`, then DejaVu
+    Sans (installed in the API image), then Arial, then reportlab's built-in font.
+  - Word with python-docx (headings, lists, real tables, clickable source links).
+  - CSV of verified values with a BOM, and cells starting with `= + - @`, tab or CR
+    prefixed with `'` (formula injection).
+  - Markdown as stored; JSON (`format: "pare-report"`, version 1) with the report, cited
+    sources and verified values.
+- **Web — Apple/Gemini-style monochrome theme.** Pure greys in light and dark (only
+  destructive keeps a restrained red), hairline borders, frosted glass on the header,
+  menus and dialogs, soft halo rings on the focused prompt and primary buttons. GSAP
+  (`lib/motion.ts`) adds short stagger-ins and entrances inside `gsap.context()` with
+  cleanup; it does nothing with reduced motion, during server rendering or in tests.
+- **Web — New Research** is one prompt ("What do you want to research?") with a Run once /
+  On a schedule toggle and the title, project, notes and planning hints under a collapsed
+  Advanced options. Submitting opens the task and generates the plan automatically.
+- **Web — Plan Summary Card** on the task page: goal, entities, fields, estimated time and
+  cost, and **Approve & Run Now**. After a confirmation that lists the plan's limits it
+  starts the review if needed, approves the exact version, saves the schedule (if
+  repeating), starts the run and opens the live run view. If a later step fails, it says
+  the plan is approved. The full plan sits under "View full technical plan".
+- **Web — schedule presets:** Every hour, Every 6 hours, Daily, Weekly or Custom
+  (minutes/hours/days), and 10 runs, 30 runs, Keep running or Custom. The API still takes
+  `interval_minutes` / `max_runs`.
+- **Web — Export menu** in the Report tab (PDF, Word, CSV, Markdown, JSON).
+
+### Verification performed
+- API: `ruff check` and `ruff format --check` clean; full suite alone on `pare_test`:
+  734 passed, 18 skipped (live provider checks). New: `tests/test_report_layout.py` (10)
+  and `tests/test_report_export.py` (24: every format, escaping, formula neutralising,
+  filenames, owner-only, not ready, bad format, signed out); `test_run_reports.py` moved to
+  the v2 draft.
+- Web: `npm run typecheck`, `lint`, `test` and `build` pass, 142 tests (new: schedule
+  presets, New Research, Plan Summary Card, Export menu, auto plan generation).
+- Browser pane (web :3010, API :8010 on the local `pare_dev` database, generated test
+  account, stub LLM for planner, extractor and summarizer): a request typed on New
+  Research with "Every 6 hours / 10 runs" produced a plan automatically; Approve & Run
+  landed in the live run view and the task showed "Every 6 hours · next run …"; the run
+  (executed inline, fake search) completed with a v2 report. All five exports downloaded
+  with the right type and filename, and their contents had the five sections, the Word
+  table, 12 CSV/JSON values and an embedded font. Checked in light and dark mode.
+- Two bugs found in the browser and fixed: Approve & Run failed with "Start the review of
+  this version before approving it" (it now starts the review first; the test fake
+  enforces the rule), and frosted glass had no blur because the CSS optimiser kept only
+  `-webkit-backdrop-filter` (the standard property now comes last).
+
+### Not yet verified
+- Reduced motion in a real browser (the pane can't emulate it). The motion helpers return
+  early when `prefers-reduced-motion: reduce` matches.
+- Exports of reports in scripts DejaVu and Arial don't cover (CJK shows as boxes in PDF).
+- Under Git Bash on this machine, `npm run <script>` sometimes exits 1 with no output even
+  when the tool itself succeeds; the same scripts pass from PowerShell.
 
 ---
 

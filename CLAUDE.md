@@ -18,7 +18,14 @@ clickable `[Sn]` citations, rendered by a small safe Markdown renderer (no raw H
 Runs can be cancelled (`POST /runs/{id}/cancel`): the worker polls for it and interrupts the
 step in progress, and every worker write refuses a cancelled run (`RunCancelledError`). The
 Browser Manager page reads `GET /browser/status` (worker health from ARQ's Redis key, fetch
-settings, the user's own domain cooldowns and recent source outcomes; migration 0011).
+settings, the user's own domain cooldowns and recent source outcomes; migration 0011). Reports use one layout (`report-v2`): the
+model writes the executive summary and key findings, and `app/domain/report_layout.py` adds
+the comparison table, gaps and Sources. `GET /runs/{id}/report/export` returns PDF
+(reportlab), Word (python-docx), CSV, Markdown or JSON (`app/export/`,
+`report_export_service.py`). The web app's New Research page is one prompt, the task page
+shows a Plan Summary Card with Approve & Run Now, and schedules use presets
+(`features/runs/schedule-presets.ts`). The theme is monochrome; motion uses GSAP through
+`lib/motion.ts` (skipped with reduced motion and in tests).
 
 ## Stack (as built)
 
